@@ -41,13 +41,20 @@ class SettingsTest(unittest.TestCase):
     """تنظیمات روی دیسک ذخیره و بازخوانی می‌شود و کلیدهای لازم را دارد"""
 
     def test_roundtrip(self):
-        settings.data['questions'] = ['نام؟']
+        settings.data['courses'] = [{'id': '1', 'title': 'دوره ۱', 'questions': ['نام؟'], 'enabled': True}]
         settings.save()
-        self.assertEqual(settings._load()['questions'], ['نام؟'])
+        self.assertEqual(settings._load()['courses'][0]['questions'], ['نام؟'])
         self.assertIn('message_group_id', settings.data)
         self.assertIn('registration_channel_id', settings.data)
+        self.assertIn('announce_channel_id', settings.data)
         self.assertIn('banned_users', settings.data)
         self.assertNotIn('group_id', settings.data)
+
+    def test_legacy_questions_migrate_to_course(self):
+        """سؤال‌های نسخهٔ قبل از دوره‌ها خودکار به اولین دوره منتقل می‌شوند"""
+        migrated = settings._migrate({'questions': ['نام؟']})
+        self.assertEqual(migrated['courses'][0]['questions'], ['نام؟'])
+        self.assertNotIn('questions', migrated)
 
 
 class BanTest(unittest.TestCase):
@@ -98,11 +105,23 @@ class RegistrationMemoryTest(unittest.TestCase):
         self.assertNotIn(100000001, [r['user_id'] for r in registration.recent_records()])
 
     def test_summary_screen(self):
-        session = {'stage': 'sum', 'index': 0, 'answers': ['علی'], 'msg_id': None, 'ts': 0}
-        settings.data['questions'] = ['نام؟']
+        settings.data['courses'] = [{'id': '1', 'title': 'دوره ۱', 'questions': ['نام؟'], 'enabled': True}]
+        session = {'stage': 'sum', 'course_id': '1', 'index': 0, 'answers': ['علی'], 'msg_id': None, 'ts': 0}
         text, rows = registration._summary_screen(session)
         self.assertIn('خلاصه پاسخ‌های شما', text)
+        self.assertIn('دوره ۱', text)
         self.assertIn('تأیید و ثبت نهایی', rows.inline_keyboard[0][0].text)
+
+    def test_new_session_uses_course_questions(self):
+        """جلسهٔ جدید به‌ازای دوره، تعداد پاسخ‌ها را از سؤال‌های همان دوره می‌سازد"""
+        settings.data['courses'] = [
+            {'id': '1', 'title': 'الف', 'questions': ['نام؟', 'شماره؟'], 'enabled': True},
+            {'id': '2', 'title': 'ب', 'questions': [], 'enabled': True},
+        ]
+        session = registration._new_session('1')
+        self.assertEqual(len(session['answers']), 2)
+        self.assertEqual(session['course_id'], '1')
+        self.assertEqual(registration._course_title('1'), 'الف')
 
 
 class PanelTest(unittest.TestCase):

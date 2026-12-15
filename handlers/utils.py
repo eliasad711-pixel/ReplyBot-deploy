@@ -113,6 +113,8 @@ def format_registration(record):
     lines = ['📋 اطلاعات ثبت‌نام', f'👤 نام: {esc(record.get("first_name", ""))}']
     if record.get('username'):
         lines.append(f'🔗 آیدی: @{esc(record["username"])}')
+    if record.get('course'):
+        lines.append(f'🎓 دوره: {esc(record["course"])}')
     lines.append(f'🆔 شناسه: <code>{record.get("user_id", "")}</code>')
     lines.append(f'🗓 زمان: {esc(record.get("submitted_at", ""))}')
     lines.append('')

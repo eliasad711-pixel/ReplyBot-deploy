@@ -1,11 +1,11 @@
-"""ثبت‌نام: جریان چندمرحله‌ای سؤال‌ها در چت خصوصی و ارسال نهایی به کانال ثبت‌نام"""
+"""ثبت‌نام: دوره‌ها با سؤال‌های جدا، جریان چندمرحله‌ای در چت خصوصی و ارسال نهایی به کانال ثبت‌نام"""
 
 import time
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import Application, CallbackQueryHandler, MessageHandler, filters
 
-from data.storage import settings
+from data.storage import get_course, enabled_courses, settings
 from handlers.utils import (
     KEYBOARD_TEXTS,
     ban_keyboard,
@@ -20,7 +20,7 @@ from logs.logger_config import logger
 
 SESSION_TTL = 15 * 60  # ثانیه؛ جلسه‌های بی‌فعالیت با این مهلت پاک می‌شوند
 
-SESSIONS = {}  # user_id -> session
+SESSIONS = {}  # user_id -> session (شامل course_id)
 
 RECENT_LIMIT = 500   # سقف ثبت‌نام‌های نگه‌داری‌شده در حافظه
 RECENT = []          # ثبت‌نام‌های اخیر؛ فقط در حافظه و کانال ثبت‌نام (نه روی دیسک)
@@ -59,13 +59,25 @@ def clear_recent():
     RECENT.clear()
 
 
+def _course_questions(session):
+    course = get_course(session.get('course_id'))
+    return course.get('questions', []) if course else []
+
+
+def _course_title(course_id):
+    course = get_course(course_id)
+    return (course or {}).get('title', '')
+
+
 def _question_screen(session):
-    questions = settings.data.get('questions', [])
+    questions = _course_questions(session)
     index = session['index']
     total = len(questions)
+    title = _course_title(session.get('course_id'))
+    head = f'📋 {esc(title)} — سؤال {index + 1} از {total}' if title else f'📋 ثبت‌نام — سؤال {index + 1} از {total}'
     answer = session['answers'][index] if index < len(session['answers']) else None
     text = (
-        f'📋 ثبت‌نام — سؤال {index + 1} از {total}\n'
+        f'{head}\n'
         '——————————\n'
         f'❓ {esc(questions[index])}\n'
         '——————————\n'
@@ -90,8 +102,12 @@ def _question_screen(session):
 
 
 def _summary_screen(session):
-    questions = settings.data.get('questions', [])
-    lines = ['📋 خلاصه پاسخ‌های شما', '——————————']
+    questions = _course_questions(session)
+    title = _course_title(session.get('course_id'))
+    lines = ['📋 خلاصه پاسخ‌های شما']
+    if title:
+        lines.append(f'🎓 دوره: {esc(title)}')
+    lines.append('——————————')
     for i, q in enumerate(questions):
         answer = session['answers'][i] if i < len(session['answers']) else None
         lines.append(f'{i + 1}) {esc(q)}')
@@ -123,8 +139,41 @@ async def _show_screen(bot, user_id, session):
     session['msg_id'] = msg.message_id
 
 
+def _new_session(course_id):
+    """جلسهٔ جدید برای یک دوره"""
+    return {
+        'stage': 'q',
+        'course_id': str(course_id),
+        'index': 0,
+        'answers': [None] * len(_course_questions({'course_id': course_id})),
+        'msg_id': None,
+        'ts': time.time(),
+    }
+
+
+def _course_picker_rows():
+    """دکمه‌های انتخاب دوره (فقط دوره‌های فعال)"""
+    rows = []
+    for course in enabled_courses():
+        rows.append([InlineKeyboardButton(
+            f'🎓 {course.get("title", "دوره")}', callback_data=f"reg:course:{course.get('id')}")])
+    return InlineKeyboardMarkup(rows) if rows else None
+
+
+async def _begin_session(context, user_id, course_id):
+    """ساخت جلسه و نمایش اولین سؤال؛ اگر ارسال ناموفق بود جلسه پاک و False برمی‌گردد"""
+    session = _new_session(course_id)
+    SESSIONS[user_id] = session
+    try:
+        await _show_screen(context.bot, user_id, session)
+        return True
+    except Exception:
+        SESSIONS.pop(user_id, None)
+        return False
+
+
 async def _start_session(query, context):
-    """شروع یا ادامه جلسه ثبت‌نام از روی دکمه گروه"""
+    """شروع ثبت‌نام از دکمهٔ پیام اطلاعیه (دورهٔ همان اطلاعیه)"""
     user_id = query.from_user.id
     if is_banned(user_id):
         await query.answer('⛔️ دسترسی شما به ربات مسدود شده است.', show_alert=True)
@@ -132,8 +181,23 @@ async def _start_session(query, context):
     if not settings.data.get('register_button_enabled', True):
         await query.answer('⚠️ ثبت‌نام غیرفعال است.', show_alert=True)
         return
-    if not settings.data.get('questions'):
-        await query.answer('⚠️ هنوز سؤالی برای ثبت‌نام تعریف نشده است.', show_alert=True)
+    announce = settings.data.get('announce') or {}
+    course = get_course(announce.get('course_id'))
+    if not course or not course.get('enabled', True):
+        enabled = enabled_courses()
+        if len(enabled) == 1:
+            course = enabled[0]
+        else:
+            # اطلاعیه منقضی است؛ فهرست دوره‌ها خصوصی فرستاده می‌شود
+            try:
+                await context.bot.send_message(
+                    user_id, '🎓 دورهٔ موردنظر را انتخاب کنید:', reply_markup=_course_picker_rows())
+                await query.answer('📖 فهرست دوره‌ها در پیام خصوصی ارسال شد.', show_alert=True)
+            except Exception:
+                await query.answer('⚠️ ابتدا ربات را استارت کنید.', show_alert=True)
+            return
+    if not course.get('questions'):
+        await query.answer('⚠️ هنوز سؤالی برای این دوره تعریف نشده است.', show_alert=True)
         return
     session = SESSIONS.get(user_id)
     if session:
@@ -143,24 +207,14 @@ async def _start_session(query, context):
         except Exception:
             await query.answer('⚠️ ابتدا ربات را استارت کنید.', show_alert=True)
         return
-    session = {
-        'stage': 'q',
-        'index': 0,
-        'answers': [None] * len(settings.data['questions']),
-        'msg_id': None,
-        'ts': time.time(),
-    }
-    SESSIONS[user_id] = session
-    try:
-        await _show_screen(context.bot, user_id, session)
+    if await _begin_session(context, user_id, course.get('id')):
         await query.answer('📖 فرم ثبت‌نام در پیام خصوصی برای شما ارسال شد.', show_alert=True)
-    except Exception:
-        SESSIONS.pop(user_id, None)
+    else:
         await query.answer('⚠️ ابتدا ربات را استارت کنید و دوباره تلاش کنید.', show_alert=True)
 
 
 async def start_registration_private(update, context):
-    """شروع یا ادامه ثبت‌نام از کیبورد خصوصی کاربر عادی"""
+    """شروع ثبت‌نام از کیبورد خصوصی؛ با چند دوره فعال، فهرست انتخاب دوره می‌آید"""
     message = update.effective_message
     user_id = update.effective_user.id
     if is_banned(user_id):
@@ -169,33 +223,37 @@ async def start_registration_private(update, context):
     if not settings.data.get('register_button_enabled', True):
         await message.reply_text('⚠️ ثبت‌نام در حال حاضر غیرفعال است.')
         return
-    if not settings.data.get('questions'):
-        await message.reply_text('⚠️ هنوز سؤالی برای ثبت‌نام تعریف نشده است.')
-        return
     session = SESSIONS.get(user_id)
     if session:
         await _show_screen(context.bot, user_id, session)
         await message.reply_text('فرم فعال شما نمایش داده شد؛ ادامه بدهید.')
         return
-    session = {
-        'stage': 'q',
-        'index': 0,
-        'answers': [None] * len(settings.data['questions']),
-        'msg_id': None,
-        'ts': time.time(),
-    }
-    SESSIONS[user_id] = session
-    await _show_screen(context.bot, user_id, session)
+    enabled = enabled_courses()
+    if not enabled:
+        await message.reply_text('⚠️ فعلاً دوره‌ای برای ثبت‌نام باز نیست.')
+        return
+    if len(enabled) == 1:
+        course = enabled[0]
+        if not course.get('questions'):
+            await message.reply_text('⚠️ هنوز سؤالی برای این دوره تعریف نشده است.')
+            return
+        if await _begin_session(context, user_id, course.get('id')):
+            await message.reply_text('📖 فرم ثبت‌نام برای شما ارسال شد.')
+        else:
+            await message.reply_text('⚠️ در ارسال فرم مشکلی پیش آمد؛ دوباره تلاش کنید.')
+        return
+    await message.reply_text('🎓 دورهٔ موردنظر را انتخاب کنید:', reply_markup=_course_picker_rows())
 
 
 async def _finalize(query, context, session):
     """ثبت نهایی پاسخ‌ها و ارسال آن به کانال ثبت‌نام"""
     user = query.from_user
-    questions = settings.data.get('questions', [])
+    questions = _course_questions(session)
     record = {
         'user_id': user.id,
         'first_name': user.first_name or '',
         'username': user.username or '',
+        'course': _course_title(session.get('course_id')),
         'questions': list(questions),
         'answers': [a or '' for a in session['answers']],
         'submitted_at': now_str(),
@@ -230,7 +288,7 @@ async def _finalize(query, context, session):
 
 
 async def reg_callback(update: Update, context):
-    """دکمه‌های جریان ثبت‌نام (شروع، قبلی، بعدی، خلاصه، تأیید، لغو)"""
+    """دکمه‌های جریان ثبت‌نام (شروع، انتخاب دوره، قبلی، بعدی، خلاصه، تأیید، لغو)"""
     query = update.callback_query
     data = query.data
     user_id = query.from_user.id
@@ -239,17 +297,48 @@ async def reg_callback(update: Update, context):
         await _start_session(query, context)
         return
 
+    if data.startswith('reg:course:'):
+        course_id = data.split(':', 2)[2]
+        if is_banned(user_id):
+            await query.answer('⛔️ دسترسی شما به ربات مسدود شده است.', show_alert=True)
+            return
+        course = get_course(course_id)
+        if not course or not course.get('enabled', True):
+            await query.answer('⚠️ این دوره دیگر فعال نیست.', show_alert=True)
+            return
+        if not course.get('questions'):
+            await query.answer('⚠️ هنوز سؤالی برای این دوره تعریف نشده است.', show_alert=True)
+            return
+        session = SESSIONS.get(user_id)
+        if session:
+            if str(session.get('course_id')) == str(course_id):
+                await _show_screen(context.bot, user_id, session)
+                await query.answer('فرم فعال شما نمایش داده شد.', show_alert=True)
+                return
+            await query.answer('اول فرم فعال خود را کامل یا لغو کنید (/cancel).', show_alert=True)
+            return
+        if await _begin_session(context, user_id, course_id):
+            await query.answer(f'📖 فرم «{course.get("title", "دوره")}" ارسال شد.', show_alert=True)
+        else:
+            await query.answer('⚠️ ابتدا ربات را استارت کنید و دوباره تلاش کنید.', show_alert=True)
+        return
+
     if is_banned(user_id):
         await query.answer('⛔️ دسترسی شما به ربات مسدود شده است.', show_alert=True)
         return
 
     session = SESSIONS.get(user_id)
     if not session:
-        await query.answer('جلسه ثبت‌نامی فعال نیست؛ دوباره از دکمه ثبت‌نام در گروه شروع کنید.', show_alert=True)
+        await query.answer('جلسه ثبت‌نامی فعال نیست؛ از دکمه ثبت‌نام شروع کنید.', show_alert=True)
+        return
+
+    if not get_course(session.get('course_id')):
+        SESSIONS.pop(user_id, None)
+        await query.answer('این دوره حذف شده است؛ دوباره ثبت‌نام را شروع کنید.', show_alert=True)
         return
 
     session['ts'] = time.time()
-    total = len(settings.data.get('questions', []))
+    total = len(_course_questions(session))
 
     if data == 'reg:prev':
         if session['stage'] == 'sum':
@@ -290,7 +379,7 @@ async def reg_callback(update: Update, context):
         SESSIONS.pop(user_id, None)
         await query.answer('ثبت‌نام لغو شد.', show_alert=True)
         try:
-            await query.edit_message_text('❌ ثبت‌نام لغو شد. برای شروع دوباره، دکمه ثبت‌نام را در گروه بزنید.')
+            await query.edit_message_text('❌ ثبت‌نام لغو شد. برای شروع دوباره، دکمه ثبت‌نام را بزنید.')
         except Exception:
             pass
     else:
@@ -328,7 +417,7 @@ async def reg_text_handler(update, context):
         return
     session['answers'][session['index']] = message.text.strip()
     session['ts'] = time.time()
-    questions = settings.data.get('questions', [])
+    questions = _course_questions(session)
     if session['index'] < len(questions) - 1:
         session['index'] += 1
         await message.reply_text('✅ پاسخ ذخیره شد؛ سؤال بعدی:')

@@ -6,7 +6,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ChatMemberStatus, ChatType
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, MessageHandler, filters
 
-from data.storage import settings
+from data.storage import add_course, enabled_courses, get_course, settings
 from handlers.config import ADMIN_IDS, is_admin
 from handlers.utils import ban_keyboard, esc, format_registration, set_banned, toggle_banned
 from handlers.utils import KEYBOARD_TEXTS
@@ -44,16 +44,18 @@ def _chat_label(chat_id):
 
 
 def _menu_text():
-    announce_id = settings.data.get('announce_message_id')
-    questions = settings.data.get('questions', [])
+    announce = settings.data.get('announce') or {}
+    announce_course = get_course(announce.get('course_id'))
+    courses = settings.data.get('courses', [])
+    enabled_count = len([c for c in courses if c.get('enabled', True)])
     return (
         '🛠 پنل مدیریت\n'
         '——————————\n'
         f'👥 گروه پیام: {_chat_label(settings.data.get("message_group_id"))}\n'
         f'📣 کانال ثبت‌نام: {_chat_label(settings.data.get("registration_channel_id"))}\n'
         f'📢 کانال اطلاعیه: {_chat_label(settings.data.get("announce_channel_id"))}\n'
-        f'📢 پیام اطلاعیه: {"ارسال نشده" if not announce_id else f"ارسال شده (آیدی {announce_id})"}\n'
-        f'❓ سؤال‌های ثبت‌نام: {len(questions)}\n'
+        f'🎓 دوره‌ها: {len(courses)} (فعال: {enabled_count})\n'
+        f'📢 اطلاعیهٔ فعال: {esc(announce_course.get("title")) if announce_course else "ندارد"}\n'
         f'📥 ثبت‌نام‌های اخیر (حافظه): {len(registration.recent_records())}\n'
         f'🚫 مسدودها: {len(settings.data.get("banned_users", []))}'
     )
@@ -62,7 +64,7 @@ def _menu_text():
 def _menu_rows():
     return InlineKeyboardMarkup([
         [InlineKeyboardButton('📥 ثبت‌نام‌های اخیر', callback_data='adm:r'),
-         InlineKeyboardButton('❓ سؤال‌های ثبت‌نام', callback_data='adm:q')],
+         InlineKeyboardButton('🎓 دوره‌ها', callback_data='adm:c')],
         [InlineKeyboardButton('👥 تنظیم گروه پیام', callback_data='adm:set:msg'),
          InlineKeyboardButton('📣 تنظیم کانال ثبت‌نام', callback_data='adm:set:reg')],
         [InlineKeyboardButton('📢 تنظیم کانال اطلاعیه', callback_data='adm:set:ann'),
@@ -87,11 +89,62 @@ async def send_menu(update, context):
     await context.bot.send_message(update.effective_chat.id, _menu_text(), reply_markup=_menu_rows())
 
 
-def _questions_text():
-    questions = settings.data.get('questions', [])
+def _courses_text():
+    courses = settings.data.get('courses', [])
+    if not courses:
+        return ('🎓 دوره‌ها\n——————————\n'
+                'هیچ دوره‌ای تعریف نشده است. با «افزودن دوره» اولین دوره را بسازید؛ هر دوره سؤال‌های خودش را دارد.')
+    lines = ['🎓 دوره‌ها', '——————————']
+    for c in courses:
+        state = 'فعال' if c.get('enabled', True) else 'خاموش'
+        lines.append(f"• {esc(c.get('title', 'دوره'))} | {len(c.get('questions', []))} سؤال | {state}")
+    lines.append('——————————')
+    lines.append('روی هر دوره بزنید تا مدیریت شود.')
+    return '\n'.join(lines)
+
+
+def _courses_rows():
+    rows = []
+    for c in settings.data.get('courses', []):
+        state = 'فعال' if c.get('enabled', True) else 'خاموش'
+        rows.append([InlineKeyboardButton(
+            f"🎓 {c.get('title', 'دوره')} ({state})", callback_data=f"adm:c:v:{c.get('id')}")])
+    rows.append([InlineKeyboardButton('➕ افزودن دوره', callback_data='adm:c:add')])
+    rows.append([InlineKeyboardButton('🔙 منوی اصلی', callback_data='adm:menu')])
+    return InlineKeyboardMarkup(rows)
+
+
+def _course_view(course):
+    if not course:
+        return None, None
+    state = 'فعال' if course.get('enabled', True) else 'خاموش'
+    cid = course.get('id')
+    text = (
+        f"🎓 {esc(course.get('title', 'دوره'))}\n"
+        '——————————\n'
+        f'وضعیت: {state}\n'
+        f"سؤال‌ها: {len(course.get('questions', []))}\n"
+        '——————————\n'
+        'از «سؤال‌های دوره» سؤال‌های همین دوره را مدیریت کنید.'
+    )
+    rows = InlineKeyboardMarkup([
+        [InlineKeyboardButton('❓ سؤال‌های دوره', callback_data=f'adm:q:{cid}')],
+        [InlineKeyboardButton('✏️ تغییر عنوان', callback_data=f'adm:c:title:{cid}')],
+        [InlineKeyboardButton('⬆️ فعال/خاموش', callback_data=f'adm:c:tgl:{cid}')],
+        [InlineKeyboardButton('🗑 حذف دوره', callback_data=f'adm:c:del:{cid}')],
+        [InlineKeyboardButton('🔙 فهرست دوره‌ها', callback_data='adm:c')],
+    ])
+    return text, rows
+
+
+def _questions_text(course):
+    if not course:
+        return '⚠️ این دوره دیگر وجود ندارد.'
+    questions = course.get('questions', [])
     if not questions:
-        return '❓ سؤال‌های ثبت‌نام\n——————————\nهیچ سؤالی تعریف نشده است. با دکمه «افزودن سؤال» اولین سؤال را بسازید.'
-    lines = ['❓ سؤال‌های ثبت‌نام', '——————————']
+        return (f"❓ سؤال‌های «{esc(course.get('title', 'دوره'))}»\n——————————\n"
+                'هیچ سؤالی تعریف نشده است. با «افزودن سؤال» اولین سؤال را بسازید.')
+    lines = [f"❓ سؤال‌های «{esc(course.get('title', 'دوره'))}»", '——————————']
     for i, q in enumerate(questions, 1):
         lines.append(f'{i}. {esc(q)}')
     lines.append('——————————')
@@ -99,26 +152,33 @@ def _questions_text():
     return '\n'.join(lines)
 
 
-def _questions_rows():
-    questions = settings.data.get('questions', [])
+def _questions_rows(course):
+    if not course:
+        return InlineKeyboardMarkup([[InlineKeyboardButton('🔙 منوی اصلی', callback_data='adm:menu')]])
+    cid = course.get('id')
     rows = []
-    for i, q in enumerate(questions):
+    for i, q in enumerate(course.get('questions', [])):
         label = q if len(q) <= 24 else q[:24] + '…'
-        rows.append([InlineKeyboardButton(f'{i + 1}. {label}', callback_data=f'adm:q:v:{i}')])
-    rows.append([InlineKeyboardButton('➕ افزودن سؤال', callback_data='adm:q:add')])
-    rows.append([InlineKeyboardButton('🔙 منوی اصلی', callback_data='adm:menu')])
+        rows.append([InlineKeyboardButton(f'{i + 1}. {label}', callback_data=f'adm:q:v:{cid}:{i}')])
+    rows.append([InlineKeyboardButton('➕ افزودن سؤال', callback_data=f'adm:q:add:{cid}')])
+    rows.append([InlineKeyboardButton('🔙 دوره', callback_data=f'adm:c:v:{cid}')])
     return InlineKeyboardMarkup(rows)
 
 
-def _question_view(i):
-    questions = settings.data.get('questions', [])
-    text = f'❓ سؤال {i + 1} از {len(questions)}\n——————————\n{esc(questions[i])}'
+def _question_view(course, i):
+    cid = course.get('id')
+    questions = course.get('questions', [])
+    text = (
+        f"❓ سؤال {i + 1} از {len(questions)} — {esc(course.get('title', 'دوره'))}\n"
+        '——————————\n'
+        f'{esc(questions[i])}'
+    )
     rows = InlineKeyboardMarkup([
-        [InlineKeyboardButton('✏️ ویرایش متن', callback_data=f'adm:q:edit:{i}')],
-        [InlineKeyboardButton('⬆️ بالا', callback_data=f'adm:q:up:{i}'),
-         InlineKeyboardButton('⬇️ پایین', callback_data=f'adm:q:down:{i}')],
-        [InlineKeyboardButton('🗑 حذف', callback_data=f'adm:q:del:{i}')],
-        [InlineKeyboardButton('🔙 فهرست سؤال‌ها', callback_data='adm:q')],
+        [InlineKeyboardButton('✏️ ویرایش متن', callback_data=f'adm:q:edit:{cid}:{i}')],
+        [InlineKeyboardButton('⬆️ بالا', callback_data=f'adm:q:up:{cid}:{i}'),
+         InlineKeyboardButton('⬇️ پایین', callback_data=f'adm:q:down:{cid}:{i}')],
+        [InlineKeyboardButton('🗑 حذف', callback_data=f'adm:q:del:{cid}:{i}')],
+        [InlineKeyboardButton('🔙 فهرست سؤال‌ها', callback_data=f'adm:q:{cid}')],
     ])
     return text, rows
 
@@ -226,54 +286,114 @@ async def admin_callback(update: Update, context):
         await query.answer()
         return
 
-    if data == 'adm:q':
-        await query.edit_message_text(_questions_text(), reply_markup=_questions_rows())
+    if data == 'adm:c':
+        await query.edit_message_text(_courses_text(), reply_markup=_courses_rows())
         await query.answer()
         return
 
-    if data == 'adm:q:add':
-        PENDING[chat_id] = {'action': 'q_add', 'ts': time.time()}
-        await context.bot.send_message(chat_id, '➕ متن سؤال جدید را ارسال کنید. (لغو: /cancel)')
+    if data == 'adm:c:add':
+        PENDING[chat_id] = {'action': 'c_add', 'ts': time.time()}
+        await context.bot.send_message(chat_id, '➕ عنوان دورهٔ جدید را ارسال کنید. (لغو: /cancel)')
         await query.answer()
+        return
+
+    if data.startswith('adm:c:v:'):
+        course = get_course(parts[3])
+        text, rows = _course_view(course)
+        if not text:
+            await query.answer('این دوره حذف شده است.', show_alert=True)
+            return
+        await query.edit_message_text(text, reply_markup=rows)
+        await query.answer()
+        return
+
+    if data.startswith('adm:c:title:'):
+        PENDING[chat_id] = {'action': 'c_title', 'course_id': parts[3], 'ts': time.time()}
+        await context.bot.send_message(chat_id, '✏️ عنوان جدید دوره را ارسال کنید. (لغو: /cancel)')
+        await query.answer()
+        return
+
+    if data.startswith('adm:c:tgl:'):
+        course = get_course(parts[3])
+        if not course:
+            await query.answer('این دوره حذف شده است.', show_alert=True)
+            return
+        course['enabled'] = not course.get('enabled', True)
+        settings.save()
+        registration.clear_all_sessions()
+        text, rows = _course_view(course)
+        await query.edit_message_text(text, reply_markup=rows)
+        await query.answer('وضعیت دوره تغییر کرد.')
+        return
+
+    if data.startswith('adm:c:del:'):
+        course = get_course(parts[3])
+        if course:
+            settings.data['courses'].remove(course)
+            announce = settings.data.get('announce') or {}
+            if str(announce.get('course_id')) == str(course.get('id')):
+                settings.data['announce'] = None
+            settings.save()
+            registration.clear_all_sessions()
+        await query.edit_message_text(_courses_text(), reply_markup=_courses_rows())
+        await query.answer('دوره حذف شد.')
         return
 
     if data.startswith('adm:q:v:'):
-        i = int(parts[3])
-        questions = settings.data.get('questions', [])
-        if 0 <= i < len(questions):
-            text, rows = _question_view(i)
+        course = get_course(parts[3])
+        questions = course.get('questions', []) if course else []
+        i = int(parts[4])
+        if course and 0 <= i < len(questions):
+            text, rows = _question_view(course, i)
             await query.edit_message_text(text, reply_markup=rows)
         await query.answer()
         return
 
     if data.startswith('adm:q:edit:'):
-        i = int(parts[3])
-        PENDING[chat_id] = {'action': 'q_edit', 'index': i, 'ts': time.time()}
+        PENDING[chat_id] = {'action': 'q_edit', 'course_id': parts[3], 'index': int(parts[4]), 'ts': time.time()}
         await context.bot.send_message(chat_id, '✏️ متن جدید سؤال را ارسال کنید. (لغو: /cancel)')
         await query.answer()
         return
 
     if data.startswith('adm:q:up:') or data.startswith('adm:q:down:'):
-        i = int(parts[3])
+        course = get_course(parts[3])
+        questions = course.get('questions', []) if course else []
+        i = int(parts[4])
         j = i - 1 if data.startswith('adm:q:up:') else i + 1
-        questions = settings.data.get('questions', [])
-        if 0 <= i < len(questions) and 0 <= j < len(questions):
+        if course and 0 <= i < len(questions) and 0 <= j < len(questions):
             questions[i], questions[j] = questions[j], questions[i]
             settings.save()
             registration.clear_all_sessions()
-        await query.edit_message_text(_questions_text(), reply_markup=_questions_rows())
+        await query.edit_message_text(_questions_text(course), reply_markup=_questions_rows(course))
         await query.answer()
         return
 
     if data.startswith('adm:q:del:'):
-        i = int(parts[3])
-        questions = settings.data.get('questions', [])
-        if 0 <= i < len(questions):
+        course = get_course(parts[3])
+        questions = course.get('questions', []) if course else []
+        i = int(parts[4])
+        if course and 0 <= i < len(questions):
             questions.pop(i)
             settings.save()
             registration.clear_all_sessions()
-        await query.edit_message_text(_questions_text(), reply_markup=_questions_rows())
+        await query.edit_message_text(_questions_text(course), reply_markup=_questions_rows(course))
         await query.answer('سؤال حذف شد.')
+        return
+
+    if data.startswith('adm:q:add:'):
+        PENDING[chat_id] = {'action': 'q_add', 'course_id': parts[3], 'ts': time.time()}
+        await context.bot.send_message(chat_id, '➕ متن سؤال جدید را ارسال کنید. (لغو: /cancel)')
+        await query.answer()
+        return
+
+    if data.startswith('adm:q:'):
+        # adm:q:<cid> → فهرست سؤال‌های یک دوره
+        course = get_course(data[len('adm:q:'):])
+        if not course:
+            await query.answer('این دوره حذف شده است.', show_alert=True)
+            return
+        await query.edit_message_text(_questions_text(course), reply_markup=_questions_rows(course))
+        await query.answer()
         return
 
     if data == 'adm:set:msg':
@@ -317,9 +437,40 @@ async def admin_callback(update: Update, context):
         return
 
     if data == 'adm:ann':
+        enabled = enabled_courses()
+        if not enabled:
+            await query.answer('اول یک دوره بسازید و فعال کنید.', show_alert=True)
+            return
+        if len(enabled) == 1:
+            course = enabled[0]
+            try:
+                await group_reply.send_announce(context.bot, course.get('id'))
+                await context.bot.send_message(
+                    chat_id, f"📢 اطلاعیه «{course.get('title', 'دوره')}» در کانال اطلاعیه ارسال شد.")
+            except Exception as exc:
+                logger.warning('ارسال اطلاعیه ناموفق بود: %s', exc)
+                await context.bot.send_message(
+                    chat_id,
+                    '⚠️ ارسال اطلاعیه ناموفق بود؛ اول کانال اطلاعیه را تنظیم کنید و مطمئن شوید ربات ادمین آن است.',
+                )
+            await query.answer()
+            return
+        rows = [[InlineKeyboardButton(f"🎓 {c.get('title', 'دوره')}", callback_data=f"adm:ann:c:{c.get('id')}")]
+                for c in enabled]
+        rows.append([InlineKeyboardButton('🔙 منوی اصلی', callback_data='adm:menu')])
+        await query.edit_message_text('📢 کدام دوره اطلاعیه بگیرد؟', reply_markup=InlineKeyboardMarkup(rows))
+        await query.answer()
+        return
+
+    if data.startswith('adm:ann:c:'):
+        course = get_course(parts[3])
+        if not course:
+            await query.answer('این دوره حذف شده است.', show_alert=True)
+            return
         try:
-            await group_reply.send_announce(context.bot)
-            await context.bot.send_message(chat_id, '📢 پیام اطلاعیه (با دکمه‌های ثبت‌نام و پیام) در کانال اطلاعیه ارسال شد.')
+            await group_reply.send_announce(context.bot, course.get('id'))
+            await context.bot.send_message(
+                chat_id, f"📢 اطلاعیه «{course.get('title', 'دوره')}» در کانال اطلاعیه ارسال شد.")
         except Exception as exc:
             logger.warning('ارسال اطلاعیه ناموفق بود: %s', exc)
             await context.bot.send_message(
@@ -529,28 +680,55 @@ async def admin_text_handler(update, context):
         await context.bot.send_message(admin_id, _menu_text(), reply_markup=_menu_rows())
         return
 
-    questions = settings.data.get('questions', [])
+    if action == 'c_add':
+        course = add_course(text)
+        PENDING.pop(admin_id, None)
+        await context.bot.send_message(
+            admin_id, f"✅ دوره «{course.get('title')}» ساخته شد؛ حالا سؤال‌هایش را اضافه کنید.")
+        text_view, rows_view = _course_view(course)
+        await context.bot.send_message(admin_id, text_view, reply_markup=rows_view)
+        return
+
+    if action == 'c_title':
+        course = get_course(pending.get('course_id'))
+        PENDING.pop(admin_id, None)
+        if course:
+            course['title'] = text
+            settings.save()
+            await context.bot.send_message(admin_id, '✅ عنوان دوره بروزرسانی شد.')
+            text_view, rows_view = _course_view(course)
+            await context.bot.send_message(admin_id, text_view, reply_markup=rows_view)
+        else:
+            await context.bot.send_message(admin_id, '⚠️ این دوره دیگر وجود ندارد.')
+        return
 
     if action == 'q_add':
-        questions.append(text)
-        settings.save()
-        registration.clear_all_sessions()
+        course = get_course(pending.get('course_id'))
         PENDING.pop(admin_id, None)
-        await context.bot.send_message(admin_id, '✅ سؤال اضافه شد.')
-        await context.bot.send_message(admin_id, _questions_text(), reply_markup=_questions_rows())
+        if course:
+            course.setdefault('questions', []).append(text)
+            settings.save()
+            registration.clear_all_sessions()
+            await context.bot.send_message(admin_id, '✅ سؤال اضافه شد.')
+            await context.bot.send_message(admin_id, _questions_text(course), reply_markup=_questions_rows(course))
+        else:
+            await context.bot.send_message(admin_id, '⚠️ این دوره دیگر وجود ندارد.')
         return
 
     if action == 'q_edit':
+        course = get_course(pending.get('course_id'))
         i = pending.get('index', -1)
         PENDING.pop(admin_id, None)
-        if 0 <= i < len(questions):
+        questions = course.get('questions', []) if course else []
+        if course and 0 <= i < len(questions):
             questions[i] = text
             settings.save()
             registration.clear_all_sessions()
             await context.bot.send_message(admin_id, '✅ متن سؤال بروزرسانی شد.')
         else:
-            await context.bot.send_message(admin_id, '⚠️ این سؤال دیگر وجود ندارد.')
-        await context.bot.send_message(admin_id, _questions_text(), reply_markup=_questions_rows())
+            await context.bot.send_message(admin_id, '⚠️ این سؤال یا دوره دیگر وجود ندارد.')
+        if course:
+            await context.bot.send_message(admin_id, _questions_text(course), reply_markup=_questions_rows(course))
 
 
 def register(application: Application):

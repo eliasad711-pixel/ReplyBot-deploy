@@ -5,7 +5,7 @@ import time
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, ReplyParameters
 from telegram.ext import Application, MessageHandler, filters
 
-from data.storage import settings
+from data.storage import get_course, settings
 from handlers.config import is_admin
 from handlers.utils import ban_keyboard, esc, is_banned, send_to_admins, user_limiter
 from logs.logger_config import logger
@@ -17,11 +17,14 @@ FORWARD_TTL = 24 * 60 * 60   # مدت اعتبار نگاشت ریپلای‌ه�
 FORWARD_LIMIT = 500          # سقف نگاشت‌های همزمان
 
 ANNOUNCE_TEXT = (
-    '📢 اطلاعیه\n'
     'با دکمهٔ «ثبت‌نام» فرم ثبت‌نام خصوصی برای شما ارسال می‌شود.\n'
     'با دکمهٔ «پیام» هم می‌توانید مستقیم به مدیریت پیام بدهید.\n'
     '(ثبت‌نام از چت خصوصی خود ربات هم امکان‌پذیر است.)'
 )
+
+
+def _announce_text(course_title):
+    return f'📢 {esc(course_title) or "اطلاعیه"}\n——————————\n' + ANNOUNCE_TEXT
 
 # نگاشت «آیدی پیام فورواردشده در چت ادمین» → مشخصات پیام کاربر در گروه
 FORWARD_MAP = {}
@@ -37,26 +40,37 @@ def announce_buttons():
     return InlineKeyboardMarkup(rows) if rows else None
 
 
-async def send_announce(bot):
-    """ارسال پیام اطلاعیه در کانال اطلاعیه و ذخیره آیدی آن"""
+async def send_announce(bot, course_id):
+    """ارسال پیام اطلاعیه یک دوره در کانال اطلاعیه و ذخیره اطلاعیهٔ فعال"""
     channel_id = settings.data.get('announce_channel_id')
     if not channel_id:
         raise ValueError('کانال اطلاعیه تنظیم نشده است')
-    msg = await bot.send_message(channel_id, ANNOUNCE_TEXT, reply_markup=announce_buttons())
-    settings.data['announce_message_id'] = msg.message_id
+    course = get_course(course_id)
+    if not course:
+        raise ValueError('این دوره پیدا نشد')
+    msg = await bot.send_message(
+        channel_id, _announce_text(course.get('title', '')),
+        reply_markup=announce_buttons(),
+    )
+    settings.data['announce'] = {'course_id': course.get('id'), 'message_id': msg.message_id}
     settings.save()
     return msg
 
 
 async def update_announce(bot):
-    """به‌روزرسانی کیبورد پیام اطلاعیه موجود (اگر هنوز موجود باشد)"""
+    """به‌روزرسانی کیبورد اطلاعیهٔ فعال (اگر هنوز موجود باشد)"""
+    announce = settings.data.get('announce') or {}
     channel_id = settings.data.get('announce_channel_id')
-    msg_id = settings.data.get('announce_message_id')
+    msg_id = announce.get('message_id')
     if not channel_id or not msg_id:
+        return
+    course = get_course(announce.get('course_id'))
+    if not course:
         return
     try:
         await bot.edit_message_text(
-            ANNOUNCE_TEXT, chat_id=channel_id, message_id=msg_id,
+            _announce_text(course.get('title', '')),
+            chat_id=channel_id, message_id=msg_id,
             reply_markup=announce_buttons(),
         )
     except Exception:
@@ -90,7 +104,8 @@ class _GroupAnnounceFilter(filters.MessageFilter):
             return False
         if not message.reply_to_message:
             return False
-        announce_id = settings.data.get('announce_message_id')
+        announce = settings.data.get('announce') or {}
+        announce_id = announce.get('message_id')
         if not announce_id or message.reply_to_message.message_id != announce_id:
             return False
         return not is_admin(message.from_user.id)
