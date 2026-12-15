@@ -137,9 +137,9 @@ async def user_group_reply(update, context):
         for admin_chat_id, msg_id in sent:
             _remember_forward(admin_chat_id, msg_id, user.id, message.message_id)
         if sent:
-            await message.reply_text('✅ پیام شما به مدیریت ارسال شد.')
+            await message.reply_text('✅ پیام شما ارسال شد.')
         else:
-            await message.reply_text('⚠️ در ارسال پیام به مدیریت مشکلی پیش آمد.')
+            await message.reply_text('⚠️ در ارسال پیام مشکلی پیش آمد.')
     except Exception as exc:
         logger.warning('ارسال پیام کاربر به ادمین‌ها ناموفق بود: %s', exc)
         await message.reply_text('⚠️ در ارسال پیام به مدیریت مشکلی پیش آمد.')
@@ -164,10 +164,10 @@ async def admin_group_reply(update, context):
             reply_parameters=ReplyParameters(message_id=info['user_msg_id']),
             reply_markup=ban_keyboard(info['user_id']),
         )
-        await message.reply_text('✅ پاسخ شما در گروه ارسال شد.')
+        await message.reply_text('✅ پیام شما ارسال شد.')
     except Exception as exc:
         logger.warning('ارسال پاسخ ادمین به گروه ناموفق بود: %s', exc)
-        await message.reply_text('⚠️ ارسال پاسخ به گروه ناموفق بود.')
+        await message.reply_text('⚠️ در ارسال پیام مشکلی پیش آمد.')
 
 
 def register(application: Application):

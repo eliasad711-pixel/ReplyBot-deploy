@@ -115,9 +115,9 @@ async def msg_text_handler(update, context):
         await context.bot.send_message(group_id, text, reply_markup=ban_keyboard(user.id))
     except Exception as exc:
         logger.warning('ارسال پیام کاربر به گروه پیام ناموفق بود: %s', exc)
-        await message.reply_text('⚠️ در ارسال پیام به گروه مشکلی پیش آمد؛ بعداً دوباره تلاش کنید.')
+        await message.reply_text('⚠️ در ارسال پیام مشکلی پیش آمد؛ بعداً دوباره تلاش کنید.')
         return
-    await message.reply_text('✅ پیام شما در گروه ارسال شد.')
+    await message.reply_text('✅ پیام شما ارسال شد.')
 
 
 def register(application: Application):
