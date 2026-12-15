@@ -51,6 +51,7 @@ def _menu_text():
         '——————————\n'
         f'👥 گروه پیام: {_chat_label(settings.data.get("message_group_id"))}\n'
         f'📣 کانال ثبت‌نام: {_chat_label(settings.data.get("registration_channel_id"))}\n'
+        f'📢 کانال اطلاعیه: {_chat_label(settings.data.get("announce_channel_id"))}\n'
         f'📢 پیام اطلاعیه: {"ارسال نشده" if not announce_id else f"ارسال شده (آیدی {announce_id})"}\n'
         f'❓ سؤال‌های ثبت‌نام: {len(questions)}\n'
         f'📥 ثبت‌نام‌های اخیر (حافظه): {len(registration.recent_records())}\n'
@@ -64,7 +65,8 @@ def _menu_rows():
          InlineKeyboardButton('❓ سؤال‌های ثبت‌نام', callback_data='adm:q')],
         [InlineKeyboardButton('👥 تنظیم گروه پیام', callback_data='adm:set:msg'),
          InlineKeyboardButton('📣 تنظیم کانال ثبت‌نام', callback_data='adm:set:reg')],
-        [InlineKeyboardButton('📢 ارسال اطلاعیه', callback_data='adm:ann')],
+        [InlineKeyboardButton('📢 تنظیم کانال اطلاعیه', callback_data='adm:set:ann'),
+         InlineKeyboardButton('📢 ارسال اطلاعیه', callback_data='adm:ann')],
         [
             InlineKeyboardButton(
                 _toggle_label('message_button_enabled', '💬 دکمه پیام: فعال', '💬 دکمه پیام: خاموش'),
@@ -180,8 +182,8 @@ def _forwarded_chat_id(message):
     return legacy.id if legacy is not None else None
 
 
-async def _apply_target(bot, chat_id, need_channel):
-    """ثبت گروه پیام یا مقصد ثبت‌نام با بررسی نوع چت، دسترسی ربات و جدابودن دو چت"""
+async def _apply_target(bot, chat_id, need_channel, key=None):
+    """ثبت گروه پیام، کانال ثبت‌نام یا کانال اطلاعیه با بررسی نوع چت، دسترسی ربات و جدابودن چت‌ها"""
     chat = await bot.get_chat(chat_id)
     if need_channel:
         if chat.type not in (ChatType.CHANNEL, 'channel', ChatType.GROUP, 'group',
@@ -192,15 +194,20 @@ async def _apply_target(bot, chat_id, need_channel):
             if member.status not in ADMIN_STATUSES:
                 raise ValueError(
                     'ربات در این کانال ادمین نیست؛ اول ربات را با دسترسی ارسال پیام ادمین کنید.')
-        other = settings.data.get('message_group_id')
-        key = 'registration_channel_id'
+        if key is None:
+            key = 'registration_channel_id'
+            others = ['message_group_id']
     else:
         if chat.type not in (ChatType.GROUP, ChatType.SUPERGROUP, 'group', 'supergroup'):
             raise ValueError('این چت گروه نیست؛ برای گروه پیام یک گروه انتخاب کنید.')
-        other = settings.data.get('registration_channel_id')
-        key = 'message_group_id'
-    if other and int(other) == int(chat_id):
-        raise ValueError('گروه پیام و مقصد ثبت‌نام باید دو چت جدا باشند.')
+        if key is None:
+            key = 'message_group_id'
+            others = ['registration_channel_id']
+    if key == 'announce_channel_id':
+        others = ['message_group_id', 'registration_channel_id']
+    for other in others:
+        if other != key and settings.data.get(other) and int(settings.data[other]) == int(chat_id):
+            raise ValueError('این چت از قبل به‌عنوان چت دیگری ثبت شده است؛ چت‌ها باید جدا باشند.')
     settings.data[key] = chat_id
     settings.save()
 
@@ -296,15 +303,28 @@ async def admin_callback(update: Update, context):
         await query.answer()
         return
 
+    if data == 'adm:set:ann':
+        PENDING[chat_id] = {'action': 'set_ann', 'ts': time.time()}
+        await context.bot.send_message(
+            chat_id,
+            '📢 تنظیم کانال اطلاعیه (تنها جای دکمه‌های اینلاین ثبت‌نام و پیام):\n'
+            '• یک پست از آن کانال را به همین چت فوروارد کنید، یا\n'
+            '• آیدی عددی آن چت (مثل ‎-1001234567890) را همین‌جا بفرستید.\n'
+            'ربات باید ادمین این کانال باشد تا پیام اطلاعیه را بفرستد.\n'
+            '(لغو: /cancel)',
+        )
+        await query.answer()
+        return
+
     if data == 'adm:ann':
         try:
             await group_reply.send_announce(context.bot)
-            await context.bot.send_message(chat_id, '📢 پیام اطلاعیه در گروه پیام ارسال و آیدی آن ذخیره شد.')
+            await context.bot.send_message(chat_id, '📢 پیام اطلاعیه (با دکمه‌های ثبت‌نام و پیام) در کانال اطلاعیه ارسال شد.')
         except Exception as exc:
             logger.warning('ارسال اطلاعیه ناموفق بود: %s', exc)
             await context.bot.send_message(
                 chat_id,
-                '⚠️ ارسال اطلاعیه ناموفق بود؛ اول گروه پیام را درست تنظیم کنید و مطمئن شوید ربات در گروه عضو است.',
+                '⚠️ ارسال اطلاعیه ناموفق بود؛ اول کانال اطلاعیه را تنظیم کنید و مطمئن شوید ربات ادمین آن است.',
             )
         await query.answer()
         return
@@ -479,8 +499,8 @@ async def admin_text_handler(update, context):
     action = pending['action']
     text = message.text.strip()
 
-    if action in ('set_msg', 'set_reg'):
-        need_channel = action == 'set_reg'
+    if action in ('set_msg', 'set_reg', 'set_ann'):
+        need_channel = action != 'set_msg'
         chat_id = _forwarded_chat_id(message)
         if chat_id is None:
             if not text.lstrip('-').isdigit():
@@ -490,8 +510,10 @@ async def admin_text_handler(update, context):
                 )
                 return
             chat_id = int(text)
+        key = {'set_msg': 'message_group_id', 'set_reg': 'registration_channel_id',
+               'set_ann': 'announce_channel_id'}[action]
         try:
-            await _apply_target(context.bot, chat_id, need_channel)
+            await _apply_target(context.bot, chat_id, need_channel, key=key)
         except ValueError as exc:
             await context.bot.send_message(admin_id, f'⚠️ {exc}')
             return
@@ -502,7 +524,7 @@ async def admin_text_handler(update, context):
             )
             return
         PENDING.pop(admin_id, None)
-        label = 'مقصد ثبت‌نام' if need_channel else 'گروه پیام'
+        label = {'set_msg': 'گروه پیام', 'set_reg': 'کانال ثبت‌نام', 'set_ann': 'کانال اطلاعیه'}[action]
         await context.bot.send_message(admin_id, f'✅ {label} ثبت شد.')
         await context.bot.send_message(admin_id, _menu_text(), reply_markup=_menu_rows())
         return

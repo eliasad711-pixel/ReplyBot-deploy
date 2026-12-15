@@ -17,9 +17,10 @@ FORWARD_TTL = 24 * 60 * 60   # مدت اعتبار نگاشت ریپلای‌ه�
 FORWARD_LIMIT = 500          # سقف نگاشت‌های همزمان
 
 ANNOUNCE_TEXT = (
-    '👋 به گروه خوش آمدید.\n'
-    '💬 برای ارتباط با مدیریت، به همین پیام ریپلای کنید.\n'
-    'با دکمه‌های زیر هم می‌توانید در فرم ثبت‌نام شرکت کنید یا مستقیم پیام بفرستید.'
+    '📢 اطلاعیه\n'
+    'با دکمهٔ «ثبت‌نام» فرم ثبت‌نام خصوصی برای شما ارسال می‌شود.\n'
+    'با دکمهٔ «پیام» هم می‌توانید مستقیم به مدیریت پیام بدهید.\n'
+    '(ثبت‌نام از چت خصوصی خود ربات هم امکان‌پذیر است.)'
 )
 
 # نگاشت «آیدی پیام فورواردشده در چت ادمین» → مشخصات پیام کاربر در گروه
@@ -37,11 +38,11 @@ def announce_buttons():
 
 
 async def send_announce(bot):
-    """ارسال پیام اطلاعیه در گروه پیام و ذخیره آیدی آن"""
-    group_id = settings.data.get('message_group_id')
-    if not group_id:
-        raise ValueError('گروه پیام تنظیم نشده است')
-    msg = await bot.send_message(group_id, ANNOUNCE_TEXT, reply_markup=announce_buttons())
+    """ارسال پیام اطلاعیه در کانال اطلاعیه و ذخیره آیدی آن"""
+    channel_id = settings.data.get('announce_channel_id')
+    if not channel_id:
+        raise ValueError('کانال اطلاعیه تنظیم نشده است')
+    msg = await bot.send_message(channel_id, ANNOUNCE_TEXT, reply_markup=announce_buttons())
     settings.data['announce_message_id'] = msg.message_id
     settings.save()
     return msg
@@ -49,13 +50,13 @@ async def send_announce(bot):
 
 async def update_announce(bot):
     """به‌روزرسانی کیبورد پیام اطلاعیه موجود (اگر هنوز موجود باشد)"""
-    group_id = settings.data.get('message_group_id')
+    channel_id = settings.data.get('announce_channel_id')
     msg_id = settings.data.get('announce_message_id')
-    if not group_id or not msg_id:
+    if not channel_id or not msg_id:
         return
     try:
         await bot.edit_message_text(
-            ANNOUNCE_TEXT, chat_id=group_id, message_id=msg_id,
+            ANNOUNCE_TEXT, chat_id=channel_id, message_id=msg_id,
             reply_markup=announce_buttons(),
         )
     except Exception:
@@ -82,15 +83,12 @@ def _prune_forwards():
 
 
 class _GroupAnnounceFilter(filters.MessageFilter):
-    """ریپلای کاربر (غیر ادمین) به پیام اطلاعیه در گروه"""
+    """ریپلای کاربر (غیر ادمین) به پیام اطلاعیه (در گروه گفت‌وگوی کانال اطلاعیه)"""
 
     def filter(self, message):
         if not message.text or message.text.startswith('/'):
             return False
         if not message.reply_to_message:
-            return False
-        group_id = settings.data.get('message_group_id')
-        if not group_id or message.chat_id != group_id:
             return False
         announce_id = settings.data.get('announce_message_id')
         if not announce_id or message.reply_to_message.message_id != announce_id:

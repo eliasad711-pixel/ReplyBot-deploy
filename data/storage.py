@@ -6,9 +6,10 @@ import os
 DATA_DIR = os.path.dirname(os.path.abspath(__file__))
 
 DEFAULT_SETTINGS = {
-    'message_group_id': None,         # گروه پیام: اطلاعیه، پیام کاربران و پاسخ ادمین
-    'registration_channel_id': None,  # کانال ثبت‌نام: ارسال فرم‌های نهایی‌شده
-    'announce_message_id': None,      # آیدی پیام اطلاعیه در گروه پیام
+    'message_group_id': None,         # گروه پیام: پیام کاربران و پاسخ ادمین (فقط دکمهٔ مسدودی)
+    'registration_channel_id': None,  # کانال ثبت‌نام: ارسال فرم‌های نهایی‌شده (فقط دکمهٔ مسدودی)
+    'announce_channel_id': None,      # کانال اطلاعیه: تنها جای دکمه‌های اینلاین ثبت‌نام/پیام
+    'announce_message_id': None,      # آیدی پیام اطلاعیه در کانال اطلاعیه
     'questions': [],                  # سؤال‌های ثبت‌نام به ترتیب
     'message_button_enabled': True,
     'register_button_enabled': True,
