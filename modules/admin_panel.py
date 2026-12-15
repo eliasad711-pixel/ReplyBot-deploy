@@ -9,6 +9,7 @@ from telegram.ext import Application, CallbackQueryHandler, CommandHandler, Mess
 from data.storage import settings
 from handlers.config import ADMIN_IDS, is_admin
 from handlers.utils import ban_keyboard, esc, format_registration, set_banned, toggle_banned
+from handlers.utils import KEYBOARD_TEXTS
 from logs.logger_config import logger
 from modules import group_reply, registration
 
@@ -458,6 +459,8 @@ class _AdminPendingFilter(filters.MessageFilter):
 
     def filter(self, message):
         if not message.text or message.text.startswith('/'):
+            return False
+        if message.text in KEYBOARD_TEXTS:
             return False
         return message.from_user is not None and is_admin(message.from_user.id) and message.from_user.id in PENDING
 

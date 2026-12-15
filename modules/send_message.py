@@ -5,7 +5,7 @@ import time
 from telegram.ext import Application, CallbackQueryHandler, MessageHandler, filters
 
 from data.storage import settings
-from handlers.utils import ban_keyboard, esc, is_banned, user_limiter
+from handlers.utils import KEYBOARD_TEXTS, ban_keyboard, esc, is_banned, user_limiter
 from logs.logger_config import logger
 
 PENDING_TTL = 10 * 60  # ثانیه
@@ -56,10 +56,33 @@ class _PendingTextFilter(filters.MessageFilter):
     def filter(self, message):
         if not message.text or message.text.startswith('/'):
             return False
+        if message.text in KEYBOARD_TEXTS:
+            return False
         return message.from_user.id in PENDING
 
 
 pending_text_filter = _PendingTextFilter()
+
+
+async def start_message_private(update, context):
+    """شروع گرفتن متن پیام از کیبورد خصوصی کاربر عادی"""
+    message = update.effective_message
+    user_id = update.effective_user.id
+    if is_banned(user_id):
+        await message.reply_text('⛔️ دسترسی شما به ربات مسدود شده است.')
+        return
+    if not settings.data.get('message_button_enabled', True):
+        await message.reply_text('⚠️ ارسال پیام در حال حاضر غیرفعال است.')
+        return
+    if not user_limiter.check(user_id):
+        await message.reply_text('⚠️ درخواست‌های زیادی ارسال کرده‌اید؛ کمی بعد تلاش کنید.')
+        return
+    PENDING[user_id] = {'ts': time.time()}
+    await message.reply_text(
+        '💬 لطفاً متن پیام خود را در همین چت ارسال کنید.\n'
+        'پیام شما در گروه پیام برای مدیریت نمایش داده می‌شود.\n'
+        'برای لغو، دستور /cancel را بفرستید.'
+    )
 
 
 async def msg_text_handler(update, context):

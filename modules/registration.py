@@ -7,6 +7,7 @@ from telegram.ext import Application, CallbackQueryHandler, MessageHandler, filt
 
 from data.storage import settings
 from handlers.utils import (
+    KEYBOARD_TEXTS,
     ban_keyboard,
     esc,
     format_registration,
@@ -158,6 +159,35 @@ async def _start_session(query, context):
         await query.answer('⚠️ ابتدا ربات را استارت کنید و دوباره تلاش کنید.', show_alert=True)
 
 
+async def start_registration_private(update, context):
+    """شروع یا ادامه ثبت‌نام از کیبورد خصوصی کاربر عادی"""
+    message = update.effective_message
+    user_id = update.effective_user.id
+    if is_banned(user_id):
+        await message.reply_text('⛔️ دسترسی شما به ربات مسدود شده است.')
+        return
+    if not settings.data.get('register_button_enabled', True):
+        await message.reply_text('⚠️ ثبت‌نام در حال حاضر غیرفعال است.')
+        return
+    if not settings.data.get('questions'):
+        await message.reply_text('⚠️ هنوز سؤالی برای ثبت‌نام تعریف نشده است.')
+        return
+    session = SESSIONS.get(user_id)
+    if session:
+        await _show_screen(context.bot, user_id, session)
+        await message.reply_text('فرم فعال شما نمایش داده شد؛ ادامه بدهید.')
+        return
+    session = {
+        'stage': 'q',
+        'index': 0,
+        'answers': [None] * len(settings.data['questions']),
+        'msg_id': None,
+        'ts': time.time(),
+    }
+    SESSIONS[user_id] = session
+    await _show_screen(context.bot, user_id, session)
+
+
 async def _finalize(query, context, session):
     """ثبت نهایی پاسخ‌ها و ارسال آن به کانال ثبت‌نام"""
     user = query.from_user
@@ -272,6 +302,8 @@ class _RegTextFilter(filters.MessageFilter):
 
     def filter(self, message):
         if not message.text or message.text.startswith('/'):
+            return False
+        if message.text in KEYBOARD_TEXTS:
             return False
         session = SESSIONS.get(message.from_user.id)
         return bool(session and session['stage'] == 'q')

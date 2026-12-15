@@ -5,9 +5,26 @@ import time
 from collections import defaultdict, deque
 from datetime import datetime
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup
 
 from data.storage import settings
+
+# دکمه‌های شیشه‌ای کاربر عادی در چت خصوصی
+KEY_REG = '📝 ثبت‌نام'
+KEY_MSG = '💬 پیام به مدیریت'
+KEY_HELP = 'ℹ️ راهنما'
+KEYBOARD_TEXTS = (KEY_REG, KEY_MSG, KEY_HELP)
+
+
+def user_keyboard():
+    """کیبورد شیشه‌ای پایین چت خصوصی برای کاربر عادی"""
+    return ReplyKeyboardMarkup(
+        [
+            [KeyboardButton(KEY_REG), KeyboardButton(KEY_MSG)],
+            [KeyboardButton(KEY_HELP)],
+        ],
+        resize_keyboard=True,
+    )
 
 
 def esc(text):
