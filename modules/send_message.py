@@ -39,7 +39,7 @@ async def msg_start(update, context):
         await context.bot.send_message(
             user_id,
             '💬 لطفاً متن پیام خود را در همین چت ارسال کنید.\n'
-            'پیام شما در گروه برای مدیریت نمایش داده می‌شود.\n'
+            'پیام شما ناشناس در گروه پیام نمایش داده می‌شود.\n'
             'برای لغو، دستور /cancel را بفرستید.',
         )
         await query.answer('📖 به پیام خصوصی مراجعه کنید.', show_alert=True)
@@ -75,7 +75,7 @@ async def start_message_private(update, context):
     PENDING[user_id] = {'ts': time.time()}
     await message.reply_text(
         '💬 لطفاً متن پیام خود را در همین چت ارسال کنید.\n'
-        'پیام شما در گروه پیام برای مدیریت نمایش داده می‌شود.\n'
+        'پیام شما ناشناس در گروه پیام نمایش داده می‌شود.\n'
         'برای لغو، دستور /cancel را بفرستید.'
     )
 
@@ -95,13 +95,8 @@ async def msg_text_handler(update, context):
     if not group_id:
         await message.reply_text('⚠️ گروه پیام هنوز تنظیم نشده است؛ بعداً دوباره تلاش کنید.')
         return
-    header = f'👤 {esc(user.first_name) or "کاربر"}'
-    if user.username:
-        header += f' | @{esc(user.username)}'
     text = (
-        '💬 پیام مستقیم کاربر\n'
-        f'{header}\n'
-        f'🆔 <code>{user.id}</code>\n'
+        '💬 پیام ناشناس\n'
         '——————————\n'
         f'{esc(message.text)}'
     )

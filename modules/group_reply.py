@@ -37,7 +37,7 @@ def announce_buttons():
     if settings.data.get('register_button_enabled', True):
         rows.append([InlineKeyboardButton('📝 ثبت‌نام', callback_data=BTN_REG)])
     if settings.data.get('message_button_enabled', True):
-        rows.append([InlineKeyboardButton('💬 پیام', callback_data=BTN_MSG)])
+        rows.append([InlineKeyboardButton('💬 پیام ناشناس', callback_data=BTN_MSG)])
     return InlineKeyboardMarkup(rows) if rows else None
 
 

@@ -8,7 +8,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton,
 from data.storage import settings
 
 KEY_REG = '📝 ثبت‌نام'
-KEY_MSG = '💬 پیام به مدیریت'
+KEY_MSG = '💬 پیام ناشناس'
 KEY_HELP = 'ℹ️ راهنما'
 KEYBOARD_TEXTS = (KEY_REG, KEY_MSG, KEY_HELP)
 
