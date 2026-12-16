@@ -21,6 +21,14 @@ def _atomic_write(path, payload):
     tmp_path = f'{path}.tmp'
     with open(tmp_path, 'w', encoding='utf-8') as fh:
         json.dump(payload, fh, ensure_ascii=False, indent=2)
+    if os.path.exists(path):
+        try:
+            with open(path, 'r', encoding='utf-8') as fh:
+                old = fh.read()
+            with open(f'{path}.bak', 'w', encoding='utf-8') as fh:
+                fh.write(old)
+        except OSError:
+            pass
     os.replace(tmp_path, path)
 
 
