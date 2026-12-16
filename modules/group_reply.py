@@ -52,7 +52,9 @@ async def send_announce(bot, course_id):
         channel_id, _announce_text(course.get('title', '')),
         reply_markup=announce_buttons(),
     )
-    settings.data['announce'] = {'course_id': course.get('id'), 'message_id': msg.message_id}
+    settings.data['announce'] = {
+        'course_id': course.get('id'), 'message_id': msg.message_id, 'chat_id': channel_id,
+    }
     settings.save()
     return msg
 
@@ -114,13 +116,17 @@ class _GroupAnnounceFilter(filters.MessageFilter):
     def filter(self, message):
         if not message.text or message.text.startswith('/'):
             return False
-        if not message.reply_to_message:
+        target = message.reply_to_message
+        if not target:
             return False
         announce = settings.data.get('announce') or {}
-        announce_id = announce.get('message_id')
-        if not announce_id or message.reply_to_message.message_id != announce_id:
-            return False
-        return not is_admin(message.from_user.id)
+        if announce.get('message_id') and target.message_id == announce['message_id']:
+            chat_id = announce.get('chat_id')
+            return not chat_id or message.chat_id == chat_id
+        if target.message_id in GROUP_MSG_MAP:
+            _prune_group_messages()
+            return not is_admin(message.from_user.id)
+        return False
 
 
 group_announce_filter = _GroupAnnounceFilter()
