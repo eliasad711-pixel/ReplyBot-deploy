@@ -4,6 +4,7 @@ from telegram.ext import Application, CallbackQueryHandler, MessageHandler, filt
 
 from data.storage import settings
 from handlers.utils import KEYBOARD_TEXTS, ban_keyboard, esc, is_banned, user_limiter
+from modules.group_reply import remember_group_message
 from logs.logger_config import logger
 
 PENDING_TTL = 10 * 60
@@ -105,7 +106,8 @@ async def msg_text_handler(update, context):
         f'{esc(message.text)}'
     )
     try:
-        await context.bot.send_message(group_id, text, reply_markup=ban_keyboard(user.id))
+        sent = await context.bot.send_message(group_id, text, reply_markup=ban_keyboard(user.id))
+        remember_group_message(sent.message_id, user.id)
     except Exception as exc:
         logger.warning('ارسال پیام کاربر به گروه پیام ناموفق بود: %s', exc)
         await message.reply_text('⚠️ در ارسال پیام مشکلی پیش آمد؛ بعداً دوباره تلاش کنید.')

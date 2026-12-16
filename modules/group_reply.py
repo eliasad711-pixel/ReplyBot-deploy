@@ -14,6 +14,9 @@ BTN_MSG = 'msg:start'
 FORWARD_TTL = 24 * 60 * 60
 FORWARD_LIMIT = 500
 
+GROUP_TTL = 24 * 60 * 60
+GROUP_LIMIT = 500
+
 ANNOUNCE_TEXT = (
     'با دکمهٔ «ثبت‌نام» فرم ثبت‌نام خصوصی برای شما ارسال می‌شود.\n'
     'با دکمهٔ «پیام» هم می‌توانید مستقیم به مدیریت پیام بدهید.\n'
@@ -21,6 +24,8 @@ ANNOUNCE_TEXT = (
 )
 
 FORWARD_MAP = {}
+
+GROUP_MSG_MAP = {}
 
 
 def _announce_text(course_title):
@@ -90,6 +95,21 @@ def _prune_forwards():
         del FORWARD_MAP[key]
 
 
+def remember_group_message(msg_id, user_id):
+    """پیام کاربر که ربات در گروه پیام فرستاده؛ برای ریپلای مستقیم ادمین در گروه"""
+    now = time.time()
+    GROUP_MSG_MAP[msg_id] = {'user_id': user_id, 'ts': now}
+    if len(GROUP_MSG_MAP) > GROUP_LIMIT:
+        oldest = min(GROUP_MSG_MAP, key=lambda k: GROUP_MSG_MAP[k]['ts'])
+        del GROUP_MSG_MAP[oldest]
+
+
+def _prune_group_messages():
+    limit = time.time() - GROUP_TTL
+    for key in [k for k, v in GROUP_MSG_MAP.items() if v['ts'] < limit]:
+        del GROUP_MSG_MAP[key]
+
+
 class _GroupAnnounceFilter(filters.MessageFilter):
     def filter(self, message):
         if not message.text or message.text.startswith('/'):
@@ -116,6 +136,24 @@ class _AdminReplyFilter(filters.MessageFilter):
 
 
 admin_reply_filter = _AdminReplyFilter()
+
+
+class _AdminGroupReplyFilter(filters.MessageFilter):
+    """ادمینی که در گروه پیام روی پیام یک کاربر ریپلای زده است"""
+
+    def filter(self, message):
+        if not message.text or message.text.startswith('/'):
+            return False
+        target = message.reply_to_message
+        if not target:
+            return False
+        if not is_admin(message.from_user.id):
+            return False
+        _prune_group_messages()
+        return target.message_id in GROUP_MSG_MAP
+
+
+admin_group_reply_filter = _AdminGroupReplyFilter()
 
 
 async def user_group_reply(update, context):
@@ -161,21 +199,40 @@ async def admin_group_reply(update, context):
         await message.reply_text('⚠️ پیام اصلی قدیمی شده؛ لطفاً از خود گروه پاسخ دهید.')
         return
     try:
-        await context.bot.send_message(
+        sent = await context.bot.send_message(
             group_id,
             '👤 پاسخ مدیریت:\n\n' + esc(message.text),
             reply_parameters=ReplyParameters(message_id=info['user_msg_id']),
             reply_markup=ban_keyboard(info['user_id']),
         )
+        remember_group_message(sent.message_id, info['user_id'])
         await message.reply_text('✅ پیام شما ارسال شد.')
     except Exception as exc:
         logger.warning('ارسال پاسخ ادمین به گروه ناموفق بود: %s', exc)
         await message.reply_text('⚠️ در ارسال پیام مشکلی پیش آمد.')
 
 
+async def admin_reply_in_group(update, context):
+    """ریپلای ادمین روی پیام کاربر در گروه پیام → ارسال خصوصی همان متن به کاربر"""
+    message = update.message
+    info = GROUP_MSG_MAP.get(message.reply_to_message.message_id)
+    if not info:
+        return
+    try:
+        await context.bot.send_message(info['user_id'], '👤 پاسخ مدیریت:\n\n' + esc(message.text))
+        await message.reply_text('✅ پاسخ برای کاربر خصوصی ارسال شد.')
+    except Exception as exc:
+        logger.warning('ارسال پاسخ ادمین به کاربر ناموفق بود: %s', exc)
+        await message.reply_text('⚠️ در ارسال پاسخ به کاربر مشکلی پیش آمد؛ شاید کاربر ربات را استارت نکرده است.')
+
+
 def register(application: Application):
     application.add_handler(
         MessageHandler(filters.ChatType.GROUPS & group_announce_filter, user_group_reply),
+        group=2,
+    )
+    application.add_handler(
+        MessageHandler(filters.ChatType.GROUPS & admin_group_reply_filter, admin_reply_in_group),
         group=2,
     )
     application.add_handler(
