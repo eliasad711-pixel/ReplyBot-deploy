@@ -111,13 +111,13 @@ class RegistrationMemoryTest(unittest.TestCase):
 
     def test_options_question_screen(self):
         settings.data['courses'] = [{'id': '1', 'title': 'د', 'enabled': True,
-                                     'questions': [{'text': 'وضعیت شما؟', 'options': ['دانشجو هستم', 'غیر دانشجو']}]}]
+                                     'questions': [{'text': 'وضعیت شما؟', 'options': ['دانشجو هستم', 'دانشجو نیستم']}]}]
         session = registration._new_session('1')
         text, rows = registration._question_screen(session)
         self.assertIn('وضعیت شما؟', text)
         self.assertEqual(rows.inline_keyboard[0][0].text, '🔘 دانشجو هستم')
         self.assertEqual(rows.inline_keyboard[0][0].callback_data, 'reg:ans:0:0')
-        self.assertEqual(rows.inline_keyboard[1][0].text, '🔘 غیر دانشجو')
+        self.assertEqual(rows.inline_keyboard[1][0].text, '🔘 دانشجو نیستم')
 
 
 class PanelTest(unittest.TestCase):

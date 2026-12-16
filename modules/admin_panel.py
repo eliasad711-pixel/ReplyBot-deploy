@@ -411,7 +411,7 @@ async def admin_callback(update: Update, context):
             chat_id,
             '➕ متن سؤال جدید را ارسال کنید.\n'
             'برای سؤال گزینه‌ای، گزینه‌ها را با | جدا کنید:\n'
-            'مثال: وضعیت شما؟ | دانشجو هستم | غیر دانشجو\n(لغو: /cancel)')
+            'مثال: وضعیت شما؟ | دانشجو هستم | دانشجو نیستم\n(لغو: /cancel)')
         await query.answer()
         return
 
@@ -425,7 +425,7 @@ async def admin_callback(update: Update, context):
         await context.bot.send_message(
             chat_id,
             '🔘 گزینه‌های سؤال را بفرستید؛ هر گزینه در یک خط، یا با | جدا کنید.\n'
-            'مثال: دانشجو هستم | غیر دانشجو\n(لغو: /cancel)')
+            'مثال: دانشجو هستم | دانشجو نیستم\n(لغو: /cancel)')
         await query.answer()
         return
 
