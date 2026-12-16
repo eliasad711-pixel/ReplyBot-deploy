@@ -5,7 +5,7 @@
 APP_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$APP_DIR" || exit 1
 
-VENV_ACTIVATE="${VENV_ACTIVATE:-$HOME/virtualenv/replybot/3.12/bin/activate}"
+VENV_ACTIVATE="${VENV_ACTIVATE:-$APP_DIR/venv/bin/activate}"
 if [ -f "$VENV_ACTIVATE" ]; then
     # shellcheck disable=SC1090
     source "$VENV_ACTIVATE"

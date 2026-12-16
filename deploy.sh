@@ -57,9 +57,6 @@ echo "نصب وابسته‌ها"
 }
 echo "python-telegram-bot: $("$APP_DIR/venv/bin/python" -c 'import telegram; print(telegram.__version__)' 2>&1)"
 
-sed -i 's|^VENV_ACTIVATE=.*|VENV_ACTIVATE="$APP_DIR/venv/bin/activate"|' "$APP_DIR/run_bot.sh"
-echo "run_bot.sh: $(grep -m1 '^VENV_ACTIVATE=' "$APP_DIR/run_bot.sh")"
-
 CRON_LINE="* * * * * /bin/bash $APP_DIR/run_bot.sh >/dev/null 2>&1"
 ( crontab -l 2>/dev/null | grep -v -F "$APP_DIR/run_bot.sh"; echo "$CRON_LINE" ) | crontab -
 echo "کران:"

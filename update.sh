@@ -5,6 +5,7 @@ APP_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$APP_DIR" || exit 1
 
 echo "گرفتن نسخه جدید از مخزن"
+git checkout -- . || true
 git pull --ff-only || { echo "بهروزرسانی گیت ناموفق بود؛ دستی بررسی کنید: git status"; exit 1; }
 
 if [ ! -x "$APP_DIR/venv/bin/python" ]; then
