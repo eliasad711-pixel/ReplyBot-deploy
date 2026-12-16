@@ -63,6 +63,22 @@ def _course_title(course_id):
     return (course or {}).get('title', '')
 
 
+def _intro_screen(session):
+    questions = _course_questions(session)
+    title = _course_title(session.get('course_id'))
+    lines = ['🎓 ثبت‌نام در دوره']
+    if title:
+        lines.append(f'🎓 دوره: {esc(title)}')
+    lines.append('——————————')
+    lines.append(f'تعداد سؤال‌ها: {len(questions)}')
+    lines.append('برای شروع فرم ثبت‌نام، دکمهٔ «ادامه ثبت‌نام» را بزنید.')
+    rows = InlineKeyboardMarkup([
+        [InlineKeyboardButton('✅ ادامه ثبت‌نام', callback_data='reg:go')],
+        [InlineKeyboardButton('❌ لغو', callback_data='reg:cancel')],
+    ])
+    return '\n'.join(lines), rows
+
+
 def _question_screen(session):
     questions = _course_questions(session)
     index = session['index']
@@ -144,6 +160,8 @@ def _summary_screen(session):
 async def _show_screen(bot, user_id, session):
     if session['stage'] == 'sum':
         text, rows = _summary_screen(session)
+    elif session['stage'] == 'intro':
+        text, rows = _intro_screen(session)
     else:
         text, rows = _question_screen(session)
     msg_id = session.get('msg_id')
@@ -159,7 +177,7 @@ async def _show_screen(bot, user_id, session):
 
 def _new_session(course_id):
     return {
-        'stage': 'q',
+        'stage': 'intro',
         'course_id': str(course_id),
         'index': 0,
         'answers': [None] * len(_course_questions({'course_id': course_id})),
@@ -346,6 +364,19 @@ async def reg_callback(update: Update, context):
         await query.answer('این دوره حذف شده است؛ دوباره ثبت‌نام را شروع کنید.', show_alert=True)
         return
 
+    if data == 'reg:go':
+        if session['stage'] == 'intro':
+            session['stage'] = 'q'
+            session['index'] = 0
+        session['ts'] = time.time()
+        await _show_screen(context.bot, user_id, session)
+        await query.answer()
+        return
+
+    if session['stage'] == 'intro' and data != 'reg:cancel':
+        await query.answer('اول دکمهٔ «ادامه ثبت‌نام» را بزنید.', show_alert=True)
+        return
+
     if data.startswith('reg:ans:'):
         _, _, i_s, o_s = data.split(':')
         i, oi = int(i_s), int(o_s)
@@ -425,7 +456,7 @@ class _RegTextFilter(filters.MessageFilter):
         if message.text in KEYBOARD_TEXTS:
             return False
         session = SESSIONS.get(message.from_user.id)
-        return bool(session and session['stage'] == 'q')
+        return bool(session and session['stage'] in ('q', 'intro'))
 
 
 reg_text_filter = _RegTextFilter()
@@ -439,7 +470,12 @@ async def reg_text_handler(update, context):
         await message.reply_text('⛔️ دسترسی شما به ربات مسدود شده است.')
         return
     session = SESSIONS.get(user_id)
-    if not session or session['stage'] != 'q':
+    if not session:
+        return
+    if session['stage'] == 'intro':
+        await message.reply_text('برای شروع فرم ثبت‌نام، دکمهٔ «ادامه ثبت‌نام» را در پیام قبلی بزنید.')
+        return
+    if session['stage'] != 'q':
         return
     if not user_limiter.check(user_id):
         await message.reply_text('⚠️ پیام‌های زیادی فرستاده‌اید؛ کمی بعد دوباره تلاش کنید.')
