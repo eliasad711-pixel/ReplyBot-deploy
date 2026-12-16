@@ -3,7 +3,7 @@ import time
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, ReplyParameters
 from telegram.ext import Application, MessageHandler, filters
 
-from data.storage import get_course, settings
+from data.storage import get_course, load_state_dict, save_state_dict, settings
 from handlers.config import is_admin
 from handlers.utils import ban_keyboard, esc, is_banned, send_to_admins, user_limiter
 from logs.logger_config import logger
@@ -23,9 +23,9 @@ ANNOUNCE_TEXT = (
     '(ثبت‌نام از چت خصوصی خود ربات هم امکان‌پذیر است.)'
 )
 
-FORWARD_MAP = {}
+FORWARD_MAP = load_state_dict('forwards')
 
-GROUP_MSG_MAP = {}
+GROUP_MSG_MAP = load_state_dict('group_msgs')
 
 
 def _announce_text(course_title):
@@ -89,12 +89,16 @@ def _remember_forward(admin_chat_id, msg_id, user_id, user_msg_id):
     if len(FORWARD_MAP) > FORWARD_LIMIT:
         oldest = min(FORWARD_MAP, key=lambda k: FORWARD_MAP[k]['ts'])
         del FORWARD_MAP[oldest]
+    save_state_dict('forwards', FORWARD_MAP)
 
 
 def _prune_forwards():
     limit = time.time() - FORWARD_TTL
-    for key in [k for k, v in FORWARD_MAP.items() if v['ts'] < limit]:
+    expired = [k for k, v in FORWARD_MAP.items() if v['ts'] < limit]
+    for key in expired:
         del FORWARD_MAP[key]
+    if expired:
+        save_state_dict('forwards', FORWARD_MAP)
 
 
 def remember_group_message(msg_id, user_id):
@@ -104,12 +108,16 @@ def remember_group_message(msg_id, user_id):
     if len(GROUP_MSG_MAP) > GROUP_LIMIT:
         oldest = min(GROUP_MSG_MAP, key=lambda k: GROUP_MSG_MAP[k]['ts'])
         del GROUP_MSG_MAP[oldest]
+    save_state_dict('group_msgs', GROUP_MSG_MAP)
 
 
 def _prune_group_messages():
     limit = time.time() - GROUP_TTL
-    for key in [k for k, v in GROUP_MSG_MAP.items() if v['ts'] < limit]:
+    expired = [k for k, v in GROUP_MSG_MAP.items() if v['ts'] < limit]
+    for key in expired:
         del GROUP_MSG_MAP[key]
+    if expired:
+        save_state_dict('group_msgs', GROUP_MSG_MAP)
 
 
 class _GroupAnnounceFilter(filters.MessageFilter):

@@ -97,3 +97,38 @@ def q_options(question):
     if isinstance(question, dict):
         return question.get('options', [])
     return None
+
+
+
+STATE_DEFAULTS = {
+    'recent': [],
+    'sessions': {},
+    'forwards': {},
+    'group_msgs': {},
+}
+
+state = JsonStore('state.json', STATE_DEFAULTS)
+
+
+def load_state_dict(key):
+    """خواندن نگاشت ذخیره‌شده با کلیدهای عددی (شناسهٔ کاربر یا پیام)"""
+    raw = state.data.get(key) or {}
+    result = {}
+    if not isinstance(raw, dict):
+        return result
+    for k, v in raw.items():
+        try:
+            result[int(k)] = v
+        except (TypeError, ValueError):
+            continue
+    return result
+
+
+def save_state_dict(key, value):
+    state.data[key] = {str(k): v for k, v in value.items()}
+    state.save()
+
+
+def save_state_list(key, value):
+    state.data[key] = list(value)
+    state.save()

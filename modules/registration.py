@@ -3,7 +3,17 @@ import time
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import Application, CallbackQueryHandler, MessageHandler, filters
 
-from data.storage import get_course, enabled_courses, q_options, q_text, settings
+from data.storage import (
+    enabled_courses,
+    get_course,
+    load_state_dict,
+    q_options,
+    q_text,
+    save_state_dict,
+    save_state_list,
+    settings,
+    state,
+)
 from handlers.utils import (
     KEYBOARD_TEXTS,
     ban_keyboard,
@@ -19,19 +29,29 @@ from logs.logger_config import logger
 SESSION_TTL = 15 * 60
 
 SESSIONS = {}
+SESSIONS.update(load_state_dict('sessions'))
 
 RECENT_LIMIT = 500
 RECENT = []
+RECENT[:] = state.data.get('recent') or []
+
+
+def _save_sessions():
+    save_state_dict('sessions', SESSIONS)
 
 
 def cleanup_expired():
     limit = time.time() - SESSION_TTL
-    for uid in [u for u, s in SESSIONS.items() if s['ts'] < limit]:
+    expired = [u for u, s in SESSIONS.items() if s['ts'] < limit]
+    for uid in expired:
         del SESSIONS[uid]
+    if expired:
+        _save_sessions()
 
 
 def clear_all_sessions():
     SESSIONS.clear()
+    _save_sessions()
 
 
 def remember(record):
@@ -39,6 +59,7 @@ def remember(record):
     RECENT.append(record)
     if len(RECENT) > RECENT_LIMIT:
         del RECENT[:len(RECENT) - RECENT_LIMIT]
+    save_state_list('recent', RECENT)
 
 
 def recent_records():
@@ -47,10 +68,12 @@ def recent_records():
 
 def forget(user_id):
     RECENT[:] = [r for r in RECENT if r.get('user_id') != user_id]
+    save_state_list('recent', RECENT)
 
 
 def clear_recent():
     RECENT.clear()
+    save_state_list('recent', RECENT)
 
 
 def _course_questions(session):
@@ -173,6 +196,7 @@ async def _show_screen(bot, user_id, session):
             pass
     msg = await bot.send_message(user_id, text, reply_markup=rows)
     session['msg_id'] = msg.message_id
+    _save_sessions()
 
 
 def _new_session(course_id):
@@ -197,6 +221,7 @@ def _course_picker_rows():
 async def _begin_session(context, user_id, course_id):
     session = _new_session(course_id)
     SESSIONS[user_id] = session
+    _save_sessions()
     try:
         await _show_screen(context.bot, user_id, session)
         return True
@@ -288,6 +313,7 @@ async def _finalize(query, context, session):
         'submitted_at': now_str(),
     }
     SESSIONS.pop(user.id, None)
+    _save_sessions()
     remember(record)
     try:
         await query.edit_message_text('✅ ثبت‌نام شما با موفقیت نهایی شد. ممنون از همکاری شما!')
@@ -361,6 +387,7 @@ async def reg_callback(update: Update, context):
 
     if not get_course(session.get('course_id')):
         SESSIONS.pop(user_id, None)
+        _save_sessions()
         await query.answer('این دوره حذف شده است؛ دوباره ثبت‌نام را شروع کنید.', show_alert=True)
         return
 
@@ -440,6 +467,7 @@ async def reg_callback(update: Update, context):
         await _finalize(query, context, session)
     elif data == 'reg:cancel':
         SESSIONS.pop(user_id, None)
+        _save_sessions()
         await query.answer('ثبت‌نام لغو شد.', show_alert=True)
         try:
             await query.edit_message_text('❌ ثبت‌نام لغو شد. برای شروع دوباره، دکمه ثبت‌نام را بزنید.')
@@ -467,6 +495,7 @@ async def reg_text_handler(update, context):
     user_id = message.from_user.id
     if is_banned(user_id):
         SESSIONS.pop(user_id, None)
+        _save_sessions()
         await message.reply_text('⛔️ دسترسی شما به ربات مسدود شده است.')
         return
     session = SESSIONS.get(user_id)
