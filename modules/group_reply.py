@@ -156,7 +156,10 @@ class _AdminGroupReplyFilter(filters.MessageFilter):
         if not is_admin(message.from_user.id):
             return False
         _prune_group_messages()
-        return target.message_id in GROUP_MSG_MAP
+        if target.message_id in GROUP_MSG_MAP:
+            return True
+        author = target.from_user
+        return bool(author and not author.is_bot and author.id != message.from_user.id)
 
 
 admin_group_reply_filter = _AdminGroupReplyFilter()
@@ -226,11 +229,23 @@ async def admin_group_reply(update, context):
 async def admin_reply_in_group(update, context):
     """ریپلای ادمین روی پیام کاربر در گروه پیام → ارسال خصوصی همان متن به کاربر"""
     message = update.message
-    info = GROUP_MSG_MAP.get(message.reply_to_message.message_id)
-    if not info:
-        return
+    target = message.reply_to_message
+    info = GROUP_MSG_MAP.get(target.message_id)
+    if info:
+        user_id = info['user_id']
+        text = '👤 پاسخ مدیریت:\n\n' + esc(message.text)
+    else:
+        author = target.from_user
+        if not author or author.is_bot or author.id == message.from_user.id:
+            return
+        user_id = author.id
+        text = '👤 پاسخ مدیریت:\n'
+        if target.text:
+            quoted = target.text if len(target.text) <= 300 else target.text[:300] + '…'
+            text += f'«{esc(quoted)}»\n\n'
+        text += esc(message.text)
     try:
-        await context.bot.send_message(info['user_id'], '👤 پاسخ مدیریت:\n\n' + esc(message.text))
+        await context.bot.send_message(user_id, text)
         await message.reply_text('✅ پاسخ برای کاربر خصوصی ارسال شد.')
     except Exception as exc:
         logger.warning('ارسال پاسخ ادمین به کاربر ناموفق بود: %s', exc)
