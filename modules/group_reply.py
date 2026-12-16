@@ -206,7 +206,12 @@ async def admin_group_reply(update, context):
             reply_markup=ban_keyboard(info['user_id']),
         )
         remember_group_message(sent.message_id, info['user_id'])
-        await message.reply_text('✅ پیام شما ارسال شد.')
+        try:
+            await context.bot.send_message(info['user_id'], '👤 پاسخ مدیریت:\n\n' + esc(message.text))
+            await message.reply_text('✅ پیام شما ارسال شد و خصوصی هم برای کاربر رفت.')
+        except Exception as exc:
+            logger.warning('ارسال خصوصی پاسخ به کاربر ناموفق بود: %s', exc)
+            await message.reply_text('✅ پاسخ در گروه ثبت شد؛ ولی ارسال خصوصی به کاربر ناموفق بود (شاید ربات را استارت نکرده است).')
     except Exception as exc:
         logger.warning('ارسال پاسخ ادمین به گروه ناموفق بود: %s', exc)
         await message.reply_text('⚠️ در ارسال پیام مشکلی پیش آمد.')
