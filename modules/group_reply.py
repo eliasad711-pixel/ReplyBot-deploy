@@ -101,10 +101,13 @@ def _prune_forwards():
         save_state_dict('forwards', FORWARD_MAP)
 
 
-def remember_group_message(msg_id, user_id):
+def remember_group_message(msg_id, user_id, user_msg_id=None):
     """پیام کاربر که ربات در گروه پیام فرستاده؛ برای ریپلای مستقیم ادمین در گروه"""
     now = time.time()
-    GROUP_MSG_MAP[msg_id] = {'user_id': user_id, 'ts': now}
+    item = {'user_id': user_id, 'ts': now}
+    if user_msg_id:
+        item['user_msg_id'] = user_msg_id
+    GROUP_MSG_MAP[msg_id] = item
     if len(GROUP_MSG_MAP) > GROUP_LIMIT:
         oldest = min(GROUP_MSG_MAP, key=lambda k: GROUP_MSG_MAP[k]['ts'])
         del GROUP_MSG_MAP[oldest]
@@ -239,8 +242,10 @@ async def admin_reply_in_group(update, context):
     message = update.message
     target = message.reply_to_message
     info = GROUP_MSG_MAP.get(target.message_id)
+    user_msg_id = None
     if info:
         user_id = info['user_id']
+        user_msg_id = info.get('user_msg_id')
         text = '👤 پاسخ مدیریت:\n\n' + esc(message.text)
     else:
         author = target.from_user
@@ -252,8 +257,22 @@ async def admin_reply_in_group(update, context):
             quoted = target.text if len(target.text) <= 300 else target.text[:300] + '…'
             text += f'«{esc(quoted)}»\n\n'
         text += esc(message.text)
+    reply_to = None
+    if user_msg_id:
+        try:
+            hint = await context.bot.send_message(
+                user_id, 'پاسخ پشتیبانی 👇',
+                reply_parameters=ReplyParameters(message_id=user_msg_id),
+            )
+            reply_to = hint.message_id
+        except Exception as exc:
+            logger.warning('ارسال پیام راهنما به کاربر ناموفق بود: %s', exc)
     try:
-        await context.bot.send_message(user_id, text)
+        if reply_to:
+            await context.bot.send_message(
+                user_id, text, reply_parameters=ReplyParameters(message_id=reply_to))
+        else:
+            await context.bot.send_message(user_id, text)
         await message.reply_text('✅ پاسخ برای کاربر خصوصی ارسال شد.')
     except Exception as exc:
         logger.warning('ارسال پاسخ ادمین به کاربر ناموفق بود: %s', exc)
