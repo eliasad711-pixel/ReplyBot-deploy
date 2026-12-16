@@ -168,7 +168,7 @@ def _summary_screen(session):
     lines.append('——————————')
     for i, q in enumerate(questions):
         answer = session['answers'][i] if i < len(session['answers']) else None
-        lines.append(f'{i + 1}) {esc(q)}')
+        lines.append(f'{i + 1}) {esc(q_text(q))}')
         lines.append(f'   ✍️ {esc(answer) if answer else "— (بی‌پاسخ)"}')
     lines.append('——————————')
     lines.append('پس از تأیید، ثبت‌نام شما نهایی و به کانال ثبت‌نام ارسال می‌شود.')

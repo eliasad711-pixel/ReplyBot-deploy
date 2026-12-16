@@ -5,7 +5,7 @@ from datetime import datetime
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup
 
-from data.storage import settings
+from data.storage import q_text, settings
 
 KEY_REG = '📝 ثبت‌نام'
 KEY_MSG = '💬 پیام ناشناس'
@@ -106,6 +106,6 @@ def format_registration(record):
     questions = record.get('questions', [])
     answers = record.get('answers', [])
     for i, (q, a) in enumerate(zip(questions, answers), 1):
-        lines.append(f'{i}) {esc(q)}')
+        lines.append(f'{i}) {esc(q_text(q))}')
         lines.append(f'   ✍️ {esc(a)}')
     return '\n'.join(lines)
