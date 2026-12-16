@@ -3,7 +3,7 @@ import time
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import Application, CallbackQueryHandler, MessageHandler, filters
 
-from data.storage import get_course, enabled_courses, settings
+from data.storage import get_course, enabled_courses, q_options, q_text, settings
 from handlers.utils import (
     KEYBOARD_TEXTS,
     ban_keyboard,
@@ -69,11 +69,36 @@ def _question_screen(session):
     total = len(questions)
     title = _course_title(session.get('course_id'))
     head = f'📋 {esc(title)} — سؤال {index + 1} از {total}' if title else f'📋 ثبت‌نام — سؤال {index + 1} از {total}'
+    question = questions[index]
+    options = q_options(question)
     answer = session['answers'][index] if index < len(session['answers']) else None
+    if options is not None:
+        text = (
+            f'{head}\n'
+            '——————————\n'
+            f'❓ {esc(q_text(question))}\n'
+            '——————————\n'
+            '✍️ پاسخ شما: '
+        )
+        text += f'\n{esc(answer)}\n' if answer else '\n— (انتخاب نشده)\n'
+        text += '\nاز دکمه‌های زیر انتخاب کنید.'
+        rows = []
+        for oi, option in enumerate(options):
+            rows.append([InlineKeyboardButton(f'🔘 {esc(option)}', callback_data=f'reg:ans:{index}:{oi}')])
+        nav = []
+        if index > 0:
+            nav.append(InlineKeyboardButton('⬅️ قبلی', callback_data='reg:prev'))
+        if index < total - 1:
+            nav.append(InlineKeyboardButton('بعدی ➡️', callback_data='reg:next'))
+        if nav:
+            rows.append(nav)
+        rows.append([InlineKeyboardButton('📝 خلاصه و ثبت نهایی', callback_data='reg:sum')])
+        rows.append([InlineKeyboardButton('❌ لغو', callback_data='reg:cancel')])
+        return text, InlineKeyboardMarkup(rows)
     text = (
         f'{head}\n'
         '——————————\n'
-        f'❓ {esc(questions[index])}\n'
+        f'❓ {esc(q_text(question))}\n'
         '——————————\n'
         '✍️ پاسخ شما: '
     )
@@ -321,6 +346,29 @@ async def reg_callback(update: Update, context):
         await query.answer('این دوره حذف شده است؛ دوباره ثبت‌نام را شروع کنید.', show_alert=True)
         return
 
+    if data.startswith('reg:ans:'):
+        _, _, i_s, o_s = data.split(':')
+        i, oi = int(i_s), int(o_s)
+        questions = _course_questions(session)
+        if session['stage'] != 'q' or i != session['index'] or i >= len(questions):
+            await query.answer('این صفحه قدیمی است.', show_alert=True)
+            return
+        options = q_options(questions[i])
+        if not options or oi >= len(options):
+            await query.answer()
+            return
+        session['answers'][i] = options[oi]
+        session['ts'] = time.time()
+        if i < len(questions) - 1:
+            session['index'] = i + 1
+            await _show_screen(context.bot, user_id, session)
+            await query.answer('✅ ذخیره شد؛ سؤال بعدی.')
+        else:
+            session['stage'] = 'sum'
+            await _show_screen(context.bot, user_id, session)
+            await query.answer('✅ ذخیره شد.')
+        return
+
     session['ts'] = time.time()
     total = len(_course_questions(session))
 
@@ -395,6 +443,10 @@ async def reg_text_handler(update, context):
         return
     if not user_limiter.check(user_id):
         await message.reply_text('⚠️ پیام‌های زیادی فرستاده‌اید؛ کمی بعد دوباره تلاش کنید.')
+        return
+    questions = _course_questions(session)
+    if q_options(questions[session['index']]) is not None:
+        await message.reply_text('این سؤال گزینه‌ای است؛ از دکمه‌های زیر فرم انتخاب کنید.')
         return
     session['answers'][session['index']] = message.text.strip()
     session['ts'] = time.time()

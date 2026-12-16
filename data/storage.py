@@ -83,3 +83,17 @@ def add_course(title):
     courses.append(course)
     settings.save()
     return course
+
+
+def q_text(question):
+    """متن یک سؤال؛ سؤال یا رشتهٔ ساده است یا دیکشنری با گزینه‌ها"""
+    if isinstance(question, dict):
+        return question.get('text', '')
+    return question
+
+
+def q_options(question):
+    """گزینه‌های سؤال؛ اگر گزینه‌دار نباشد None"""
+    if isinstance(question, dict):
+        return question.get('options', [])
+    return None

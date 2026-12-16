@@ -4,7 +4,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ChatMemberStatus, ChatType
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, MessageHandler, filters
 
-from data.storage import add_course, enabled_courses, get_course, settings
+from data.storage import add_course, enabled_courses, get_course, q_options, q_text, settings
 from handlers.config import ADMIN_IDS, is_admin
 from handlers.utils import ban_keyboard, esc, format_registration, set_banned, toggle_banned
 from handlers.utils import KEYBOARD_TEXTS
@@ -143,7 +143,12 @@ def _questions_text(course):
                 'هیچ سؤالی تعریف نشده است. با «افزودن سؤال» اولین سؤال را بسازید.')
     lines = [f"❓ سؤال‌های «{esc(course.get('title', 'دوره'))}»", '——————————']
     for i, q in enumerate(questions, 1):
-        lines.append(f'{i}. {esc(q)}')
+        opts = q_options(q)
+        if opts is not None:
+            lines.append(f'{i}. {esc(q_text(q))}')
+            lines.append(f'   🔘 گزینه‌ها: {esc(" | ".join(opts))}')
+        else:
+            lines.append(f'{i}. {esc(q_text(q))}')
     lines.append('——————————')
     lines.append('روی هر سؤال بزنید تا ویرایش/ترتیب/حذف شود.')
     return '\n'.join(lines)
@@ -155,7 +160,7 @@ def _questions_rows(course):
     cid = course.get('id')
     rows = []
     for i, q in enumerate(course.get('questions', [])):
-        label = q if len(q) <= 24 else q[:24] + '…'
+        label = q_text(q) if len(q_text(q)) <= 24 else q_text(q)[:24] + '…'
         rows.append([InlineKeyboardButton(f'{i + 1}. {label}', callback_data=f'adm:q:v:{cid}:{i}')])
     rows.append([InlineKeyboardButton('➕ افزودن سؤال', callback_data=f'adm:q:add:{cid}')])
     rows.append([InlineKeyboardButton('🔙 دوره', callback_data=f'adm:c:v:{cid}')])
@@ -165,19 +170,44 @@ def _questions_rows(course):
 def _question_view(course, i):
     cid = course.get('id')
     questions = course.get('questions', [])
+    q = questions[i]
+    opts = q_options(q)
     text = (
         f"❓ سؤال {i + 1} از {len(questions)} — {esc(course.get('title', 'دوره'))}\n"
         '——————————\n'
-        f'{esc(questions[i])}'
+        f'{esc(q_text(q))}'
     )
-    rows = InlineKeyboardMarkup([
-        [InlineKeyboardButton('✏️ ویرایش متن', callback_data=f'adm:q:edit:{cid}:{i}')],
-        [InlineKeyboardButton('⬆️ بالا', callback_data=f'adm:q:up:{cid}:{i}'),
-         InlineKeyboardButton('⬇️ پایین', callback_data=f'adm:q:down:{cid}:{i}')],
-        [InlineKeyboardButton('🗑 حذف', callback_data=f'adm:q:del:{cid}:{i}')],
-        [InlineKeyboardButton('🔙 فهرست سؤال‌ها', callback_data=f'adm:q:{cid}')],
-    ])
-    return text, rows
+    rows = []
+    if opts is not None:
+        text += '\n——————————\n🔘 گزینه‌ها:\n' + '\n'.join(f'• {esc(o)}' for o in opts)
+        rows.append([InlineKeyboardButton('✏️ ویرایش متن سؤال', callback_data=f'adm:q:edit:{cid}:{i}')])
+        rows.append([InlineKeyboardButton('🔘 ویرایش گزینه‌ها', callback_data=f'adm:q:opts:{cid}:{i}')])
+        rows.append([InlineKeyboardButton('✍️ به حالت متن آزاد', callback_data=f'adm:q:txt:{cid}:{i}')])
+    else:
+        text += '\n——————————\n✍️ متن آزاد (کاربر تایپ میکند)'
+        rows.append([InlineKeyboardButton('✏️ ویرایش متن', callback_data=f'adm:q:edit:{cid}:{i}')])
+        rows.append([InlineKeyboardButton('🔘 گزینه‌دار کردن', callback_data=f'adm:q:opts:{cid}:{i}')])
+    rows.append([InlineKeyboardButton('⬆️ بالا', callback_data=f'adm:q:up:{cid}:{i}'),
+                 InlineKeyboardButton('⬇️ پایین', callback_data=f'adm:q:down:{cid}:{i}')])
+    rows.append([InlineKeyboardButton('🗑 حذف', callback_data=f'adm:q:del:{cid}:{i}')])
+    rows.append([InlineKeyboardButton('🔙 فهرست سؤال‌ها', callback_data=f'adm:q:{cid}')])
+    return text, InlineKeyboardMarkup(rows)
+
+
+def _parse_question_input(text, current):
+    """ورودی ادمین را به سؤال تبدیل میکند؛ با جداکننده | یا خط جدید گزینه‌دار میشود"""
+    current_opts = q_options(current)
+    current_text = q_text(current) if current_opts is not None else current
+    if '\n' in text or '|' in text:
+        if '\n' in text:
+            parts = [p.strip() for p in text.splitlines() if p.strip()]
+        else:
+            parts = [p.strip() for p in text.split('|') if p.strip()]
+        if len(parts) >= 2:
+            return {'text': parts[0], 'options': parts[1:]}
+    if current_opts is not None:
+        return {'text': text, 'options': current_opts}
+    return text
 
 
 def _registrants_text():
@@ -377,8 +407,41 @@ async def admin_callback(update: Update, context):
 
     if data.startswith('adm:q:add:'):
         PENDING[chat_id] = {'action': 'q_add', 'course_id': parts[3], 'ts': time.time()}
-        await context.bot.send_message(chat_id, '➕ متن سؤال جدید را ارسال کنید. (لغو: /cancel)')
+        await context.bot.send_message(
+            chat_id,
+            '➕ متن سؤال جدید را ارسال کنید.\n'
+            'برای سؤال گزینه‌ای، گزینه‌ها را با | جدا کنید:\n'
+            'مثال: وضعیت شما؟ | دانشجو هستم | از عموم مردم هستم\n(لغو: /cancel)')
         await query.answer()
+        return
+
+    if data.startswith('adm:q:opts:'):
+        course = get_course(parts[3])
+        i = int(parts[4])
+        if not course or i >= len(course.get('questions', [])):
+            await query.answer('این سؤال دیگر وجود ندارد.', show_alert=True)
+            return
+        PENDING[chat_id] = {'action': 'q_opts', 'course_id': parts[3], 'index': i, 'ts': time.time()}
+        await context.bot.send_message(
+            chat_id,
+            '🔘 گزینه‌های سؤال را بفرستید؛ هر گزینه در یک خط، یا با | جدا کنید.\n'
+            'مثال: دانشجو هستم | از عموم مردم هستم\n(لغو: /cancel)')
+        await query.answer()
+        return
+
+    if data.startswith('adm:q:txt:'):
+        course = get_course(parts[3])
+        i = int(parts[4])
+        questions = course.get('questions', []) if course else []
+        if course and 0 <= i < len(questions):
+            questions[i] = q_text(questions[i])
+            settings.save()
+            registration.clear_all_sessions()
+            text, rows = _question_view(course, i)
+            await query.edit_message_text(text, reply_markup=rows)
+            await query.answer('به حالت متن آزاد برگشت.')
+        else:
+            await query.answer('این سؤال دیگر وجود ندارد.', show_alert=True)
         return
 
     if data.startswith('adm:q:'):
@@ -693,7 +756,7 @@ async def admin_text_handler(update, context):
         course = get_course(pending.get('course_id'))
         PENDING.pop(admin_id, None)
         if course:
-            course.setdefault('questions', []).append(text)
+            course.setdefault('questions', []).append(_parse_question_input(text, ''))
             settings.save()
             registration.clear_all_sessions()
             await context.bot.send_message(admin_id, '✅ سؤال اضافه شد.')
@@ -702,13 +765,37 @@ async def admin_text_handler(update, context):
             await context.bot.send_message(admin_id, '⚠️ این دوره دیگر وجود ندارد.')
         return
 
+    if action == 'q_opts':
+        course = get_course(pending.get('course_id'))
+        i = pending.get('index', -1)
+        PENDING.pop(admin_id, None)
+        questions = course.get('questions', []) if course else []
+        if not course or not (0 <= i < len(questions)):
+            await context.bot.send_message(admin_id, '⚠️ این سؤال دیگر وجود ندارد.')
+            return
+        if '\n' in text:
+            parts = [p.strip() for p in text.splitlines() if p.strip()]
+        else:
+            parts = [p.strip() for p in text.split('|') if p.strip()]
+        if len(parts) < 2:
+            await context.bot.send_message(
+                admin_id, '⚠️ حداقل دو گزینه لازم است؛ با | یا هر گزینه در یک خط بفرستید.')
+            return
+        questions[i] = {'text': q_text(questions[i]), 'options': parts}
+        settings.save()
+        registration.clear_all_sessions()
+        await context.bot.send_message(admin_id, '✅ گزینه‌های سؤال ثبت شد.')
+        text, rows = _question_view(course, i)
+        await context.bot.send_message(admin_id, text, reply_markup=rows)
+        return
+
     if action == 'q_edit':
         course = get_course(pending.get('course_id'))
         i = pending.get('index', -1)
         PENDING.pop(admin_id, None)
         questions = course.get('questions', []) if course else []
         if course and 0 <= i < len(questions):
-            questions[i] = text
+            questions[i] = _parse_question_input(text, questions[i])
             settings.save()
             registration.clear_all_sessions()
             await context.bot.send_message(admin_id, '✅ متن سؤال بروزرسانی شد.')
