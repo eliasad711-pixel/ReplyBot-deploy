@@ -1,5 +1,3 @@
-"""پنل ادمین: تنظیم گروه پیام و کانال ثبت‌نام، سؤال‌ها، ثبت‌نام‌های اخیر، دکمه‌ها و مسدودها"""
-
 import time
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
@@ -13,9 +11,9 @@ from handlers.utils import KEYBOARD_TEXTS
 from logs.logger_config import logger
 from modules import group_reply, registration
 
-PENDING_TTL = 5 * 60  # ثانیه
+PENDING_TTL = 5 * 60
 
-PENDING = {}  # admin_id -> {'action': ..., 'index': ..., 'ts': ...}
+PENDING = {}
 
 ADMIN_STATUSES = {
     ChatMemberStatus.OWNER,
@@ -85,7 +83,6 @@ def _menu_rows():
 
 
 async def send_menu(update, context):
-    """ارسال منوی اصلی به‌صورت پیام جدید (برای دستور /start و /panel)"""
     await context.bot.send_message(update.effective_chat.id, _menu_text(), reply_markup=_menu_rows())
 
 
@@ -231,7 +228,6 @@ def _banned_rows():
 
 
 def _forwarded_chat_id(message):
-    """شناسه چتی که پیام از آن فوروارد شده است (اگر باشد)"""
     origin = getattr(message, 'forward_origin', None)
     if origin is not None:
         for attr in ('chat', 'sender_chat'):
@@ -243,7 +239,6 @@ def _forwarded_chat_id(message):
 
 
 async def _apply_target(bot, chat_id, need_channel, key=None):
-    """ثبت گروه پیام، کانال ثبت‌نام یا کانال اطلاعیه با بررسی نوع چت، دسترسی ربات و جدابودن چت‌ها"""
     chat = await bot.get_chat(chat_id)
     if need_channel:
         if chat.type not in (ChatType.CHANNEL, 'channel', ChatType.GROUP, 'group',
@@ -387,7 +382,6 @@ async def admin_callback(update: Update, context):
         return
 
     if data.startswith('adm:q:'):
-        # adm:q:<cid> → فهرست سؤال‌های یک دوره
         course = get_course(data[len('adm:q:'):])
         if not course:
             await query.answer('این دوره حذف شده است.', show_alert=True)
@@ -545,7 +539,6 @@ async def admin_callback(update: Update, context):
 
 
 async def ban_callback(update: Update, context):
-    """دکمه اینلاین مسدودسازی زیر پیام‌های کاربر (گروه پیام و کانال ثبت‌نام)"""
     query = update.callback_query
     if not is_admin(query.from_user.id):
         await query.answer('⚠️ فقط ادمین‌ها می‌توانند کاربر را مسدود کنند.', show_alert=True)
@@ -570,7 +563,6 @@ async def ban_callback(update: Update, context):
 
 
 async def edit_cmd(update, context):
-    """ویرایش متن پیام ربات در گروه یا کانال: ریپلای + /edit متن جدید"""
     message = update.effective_message
     if not message:
         return
@@ -596,7 +588,6 @@ async def edit_cmd(update, context):
 
 
 async def setgroup_handler(update, context):
-    """تنظیم گروه پیام با دستور /setgroup در خود گروه (فقط ادمین)"""
     if not is_admin(update.effective_user.id):
         return
     chat_id = update.effective_chat.id
@@ -611,7 +602,6 @@ async def setgroup_handler(update, context):
 
 
 async def setchannel_handler(update, context):
-    """تنظیم کانال ثبت‌نام با دستور /setgroup در خود کانال"""
     message = update.effective_message
     try:
         await _apply_target(context.bot, update.effective_chat.id, True)
@@ -626,8 +616,6 @@ async def setchannel_handler(update, context):
 
 
 class _AdminPendingFilter(filters.MessageFilter):
-    """ادمینی که پنل منتظر ورودی متنی او است"""
-
     def filter(self, message):
         if not message.text or message.text.startswith('/'):
             return False
@@ -640,7 +628,6 @@ admin_pending_filter = _AdminPendingFilter()
 
 
 async def admin_text_handler(update, context):
-    """دریافت ورودی متنی ادمین (افزودن/ویرایش سؤال، تنظیم گروه پیام و کانال ثبت‌نام)"""
     message = update.message
     admin_id = message.from_user.id
     pending = PENDING.get(admin_id)

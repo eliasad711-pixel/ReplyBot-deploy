@@ -1,5 +1,3 @@
-"""دکمه پیام: گرفتن متن از کاربر در خصوصی و ارسال آن در گروه پیام"""
-
 import time
 
 from telegram.ext import Application, CallbackQueryHandler, MessageHandler, filters
@@ -8,9 +6,9 @@ from data.storage import settings
 from handlers.utils import KEYBOARD_TEXTS, ban_keyboard, esc, is_banned, user_limiter
 from logs.logger_config import logger
 
-PENDING_TTL = 10 * 60  # ثانیه
+PENDING_TTL = 10 * 60
 
-PENDING = {}  # user_id -> {'ts': ...}
+PENDING = {}
 
 
 def cleanup_expired():
@@ -24,7 +22,6 @@ def cancel(user_id):
 
 
 async def msg_start(update, context):
-    """دکمه «پیام» در گروه → درخواست متن از کاربر در خصوصی"""
     query = update.callback_query
     user_id = query.from_user.id
     if is_banned(user_id):
@@ -51,8 +48,6 @@ async def msg_start(update, context):
 
 
 class _PendingTextFilter(filters.MessageFilter):
-    """کاربری که ربات منتظر متن پیام او است"""
-
     def filter(self, message):
         if not message.text or message.text.startswith('/'):
             return False
@@ -65,7 +60,6 @@ pending_text_filter = _PendingTextFilter()
 
 
 async def start_message_private(update, context):
-    """شروع گرفتن متن پیام از کیبورد خصوصی کاربر عادی"""
     message = update.effective_message
     user_id = update.effective_user.id
     if is_banned(user_id):
@@ -86,7 +80,6 @@ async def start_message_private(update, context):
 
 
 async def msg_text_handler(update, context):
-    """دریافت متن کاربر و ارسال آن در گروه پیام"""
     message = update.message
     user = message.from_user
     if is_banned(user.id):

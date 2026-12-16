@@ -1,5 +1,3 @@
-"""ریپلای گروه: پیام اطلاعیه، دریافت پیام کاربران و نمایش پاسخ ادمین در گروه"""
-
 import time
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, ReplyParameters
@@ -13,8 +11,8 @@ from logs.logger_config import logger
 BTN_REG = 'reg:start'
 BTN_MSG = 'msg:start'
 
-FORWARD_TTL = 24 * 60 * 60   # مدت اعتبار نگاشت ریپلای‌های ادمین
-FORWARD_LIMIT = 500          # سقف نگاشت‌های همزمان
+FORWARD_TTL = 24 * 60 * 60
+FORWARD_LIMIT = 500
 
 ANNOUNCE_TEXT = (
     'با دکمهٔ «ثبت‌نام» فرم ثبت‌نام خصوصی برای شما ارسال می‌شود.\n'
@@ -22,16 +20,14 @@ ANNOUNCE_TEXT = (
     '(ثبت‌نام از چت خصوصی خود ربات هم امکان‌پذیر است.)'
 )
 
+FORWARD_MAP = {}
+
 
 def _announce_text(course_title):
     return f'📢 {esc(course_title) or "اطلاعیه"}\n——————————\n' + ANNOUNCE_TEXT
 
-# نگاشت «آیدی پیام فورواردشده در چت ادمین» → مشخصات پیام کاربر در گروه
-FORWARD_MAP = {}
-
 
 def announce_buttons():
-    """کیبورد پیام اطلاعیه بر اساس وضعیت فعال/غیرفعال دکمه‌ها"""
     rows = []
     if settings.data.get('register_button_enabled', True):
         rows.append([InlineKeyboardButton('📝 ثبت‌نام', callback_data=BTN_REG)])
@@ -41,7 +37,6 @@ def announce_buttons():
 
 
 async def send_announce(bot, course_id):
-    """ارسال پیام اطلاعیه یک دوره در کانال اطلاعیه و ذخیره اطلاعیهٔ فعال"""
     channel_id = settings.data.get('announce_channel_id')
     if not channel_id:
         raise ValueError('کانال اطلاعیه تنظیم نشده است')
@@ -58,7 +53,6 @@ async def send_announce(bot, course_id):
 
 
 async def update_announce(bot):
-    """به‌روزرسانی کیبورد اطلاعیهٔ فعال (اگر هنوز موجود باشد)"""
     announce = settings.data.get('announce') or {}
     channel_id = settings.data.get('announce_channel_id')
     msg_id = announce.get('message_id')
@@ -97,8 +91,6 @@ def _prune_forwards():
 
 
 class _GroupAnnounceFilter(filters.MessageFilter):
-    """ریپلای کاربر (غیر ادمین) به پیام اطلاعیه (در گروه گفت‌وگوی کانال اطلاعیه)"""
-
     def filter(self, message):
         if not message.text or message.text.startswith('/'):
             return False
@@ -115,8 +107,6 @@ group_announce_filter = _GroupAnnounceFilter()
 
 
 class _AdminReplyFilter(filters.MessageFilter):
-    """ریپلای ادمین در خصوصی روی پیام فورواردشده از گروه"""
-
     def filter(self, message):
         if not message.text:
             return False
@@ -129,7 +119,6 @@ admin_reply_filter = _AdminReplyFilter()
 
 
 async def user_group_reply(update, context):
-    """ریپلای کاربر به پیام اطلاعیه → ارسال خصوصی متن به همه ادمین‌ها"""
     message = update.message
     user = message.from_user
     if is_banned(user.id):
@@ -161,7 +150,6 @@ async def user_group_reply(update, context):
 
 
 async def admin_group_reply(update, context):
-    """پاسخ ادمین (ریپلای روی پیام فورواردشده در خصوصی) → نمایش در گروه با ریپلای پیام کاربر"""
     message = update.message
     _prune_forwards()
     info = FORWARD_MAP.get(message.reply_to_message.message_id)

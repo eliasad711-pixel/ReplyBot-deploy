@@ -1,5 +1,3 @@
-"""ثبت‌نام: دوره‌ها با سؤال‌های جدا، جریان چندمرحله‌ای در چت خصوصی و ارسال نهایی به کانال ثبت‌نام"""
-
 import time
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
@@ -18,28 +16,25 @@ from handlers.utils import (
 )
 from logs.logger_config import logger
 
-SESSION_TTL = 15 * 60  # ثانیه؛ جلسه‌های بی‌فعالیت با این مهلت پاک می‌شوند
+SESSION_TTL = 15 * 60
 
-SESSIONS = {}  # user_id -> session (شامل course_id)
+SESSIONS = {}
 
-RECENT_LIMIT = 500   # سقف ثبت‌نام‌های نگه‌داری‌شده در حافظه
-RECENT = []          # ثبت‌نام‌های اخیر؛ فقط در حافظه و کانال ثبت‌نام (نه روی دیسک)
+RECENT_LIMIT = 500
+RECENT = []
 
 
 def cleanup_expired():
-    """حذف جلسه‌های ثبت‌نام منقضی‌شده"""
     limit = time.time() - SESSION_TTL
     for uid in [u for u, s in SESSIONS.items() if s['ts'] < limit]:
         del SESSIONS[uid]
 
 
 def clear_all_sessions():
-    """پاک‌کردن همه جلسه‌ها (بعد از تغییر سؤال‌ها توسط ادمین)"""
     SESSIONS.clear()
 
 
 def remember(record):
-    """نگه‌داشتن ثبت‌نام در حافظه برای نمایش در پنل (بدون ذخیره روی دیسک)"""
     RECENT[:] = [r for r in RECENT if r.get('user_id') != record.get('user_id')]
     RECENT.append(record)
     if len(RECENT) > RECENT_LIMIT:
@@ -51,7 +46,6 @@ def recent_records():
 
 
 def forget(user_id):
-    """حذف یک ثبت‌نام از حافظه"""
     RECENT[:] = [r for r in RECENT if r.get('user_id') != user_id]
 
 
@@ -123,7 +117,6 @@ def _summary_screen(session):
 
 
 async def _show_screen(bot, user_id, session):
-    """نمایش صفحه جاری؛ اول تلاش برای ویرایش پیام قبلی، بعد پیام جدید"""
     if session['stage'] == 'sum':
         text, rows = _summary_screen(session)
     else:
@@ -140,7 +133,6 @@ async def _show_screen(bot, user_id, session):
 
 
 def _new_session(course_id):
-    """جلسهٔ جدید برای یک دوره"""
     return {
         'stage': 'q',
         'course_id': str(course_id),
@@ -152,7 +144,6 @@ def _new_session(course_id):
 
 
 def _course_picker_rows():
-    """دکمه‌های انتخاب دوره (فقط دوره‌های فعال)"""
     rows = []
     for course in enabled_courses():
         rows.append([InlineKeyboardButton(
@@ -161,7 +152,6 @@ def _course_picker_rows():
 
 
 async def _begin_session(context, user_id, course_id):
-    """ساخت جلسه و نمایش اولین سؤال؛ اگر ارسال ناموفق بود جلسه پاک و False برمی‌گردد"""
     session = _new_session(course_id)
     SESSIONS[user_id] = session
     try:
@@ -173,7 +163,6 @@ async def _begin_session(context, user_id, course_id):
 
 
 async def _start_session(query, context):
-    """شروع ثبت‌نام از دکمهٔ پیام اطلاعیه (دورهٔ همان اطلاعیه)"""
     user_id = query.from_user.id
     if is_banned(user_id):
         await query.answer('⛔️ دسترسی شما به ربات مسدود شده است.', show_alert=True)
@@ -188,7 +177,6 @@ async def _start_session(query, context):
         if len(enabled) == 1:
             course = enabled[0]
         else:
-            # اطلاعیه منقضی است؛ فهرست دوره‌ها خصوصی فرستاده می‌شود
             try:
                 await context.bot.send_message(
                     user_id, '🎓 دورهٔ موردنظر را انتخاب کنید:', reply_markup=_course_picker_rows())
@@ -214,7 +202,6 @@ async def _start_session(query, context):
 
 
 async def start_registration_private(update, context):
-    """شروع ثبت‌نام از کیبورد خصوصی؛ با چند دوره فعال، فهرست انتخاب دوره می‌آید"""
     message = update.effective_message
     user_id = update.effective_user.id
     if is_banned(user_id):
@@ -246,7 +233,6 @@ async def start_registration_private(update, context):
 
 
 async def _finalize(query, context, session):
-    """ثبت نهایی پاسخ‌ها و ارسال آن به کانال ثبت‌نام"""
     user = query.from_user
     questions = _course_questions(session)
     record = {
@@ -275,7 +261,6 @@ async def _finalize(query, context, session):
         except Exception as exc:
             logger.warning('ارسال ثبت‌نام به کانال ثبت‌نام ناموفق بود: %s', exc)
     if not posted:
-        # کانال تنظیم یا در دسترس نیست؛ برای اینکه چیزی گم نشود، به ادمین‌ها می‌رود
         try:
             await send_to_admins(
                 context.bot,
@@ -288,7 +273,6 @@ async def _finalize(query, context, session):
 
 
 async def reg_callback(update: Update, context):
-    """دکمه‌های جریان ثبت‌نام (شروع، انتخاب دوره، قبلی، بعدی، خلاصه، تأیید، لغو)"""
     query = update.callback_query
     data = query.data
     user_id = query.from_user.id
@@ -387,8 +371,6 @@ async def reg_callback(update: Update, context):
 
 
 class _RegTextFilter(filters.MessageFilter):
-    """کاربری که در مرحله سؤالِ جلسه ثبت‌نام است"""
-
     def filter(self, message):
         if not message.text or message.text.startswith('/'):
             return False
@@ -402,7 +384,6 @@ reg_text_filter = _RegTextFilter()
 
 
 async def reg_text_handler(update, context):
-    """ذخیره پاسخ کاربر به سؤال جاری و رفتن به سؤال بعدی یا خلاصه"""
     message = update.message
     user_id = message.from_user.id
     if is_banned(user_id):

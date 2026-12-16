@@ -1,5 +1,3 @@
-"""دستورهای عمومی خصوصی: شروع، پنل، لغو و پیام پیش‌فرض"""
-
 from telegram.ext import Application, CommandHandler, MessageHandler, filters
 
 from handlers.config import is_admin
@@ -39,7 +37,6 @@ async def cancel_cmd(update, context):
 
 
 async def fallback_text(update, context):
-    """متن بدون دستور در خصوصی (بدون جلسه فعال) — شامل دکمه‌های شیشه‌ای کاربر"""
     message = update.effective_message
     text = message.text or ''
     if text == KEY_REG:
@@ -62,7 +59,6 @@ def register(application: Application):
     application.add_handler(CommandHandler('help', start_cmd, filters=filters.ChatType.PRIVATE), group=0)
     application.add_handler(CommandHandler('panel', panel_cmd, filters=filters.ChatType.PRIVATE), group=0)
     application.add_handler(CommandHandler('cancel', cancel_cmd, filters=filters.ChatType.PRIVATE), group=0)
-    # آخرین هندلر خصوصی: هر متن بدون جلسه فعال (و دکمه‌های شیشه‌ای)
     application.add_handler(
         MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND, fallback_text),
         group=2,

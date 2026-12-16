@@ -1,5 +1,3 @@
-"""نقطه ورود ربات"""
-
 import atexit
 import os
 
@@ -12,9 +10,8 @@ logger = logger_config.logger
 from handlers.config import bot_token, proxy_url
 
 if not bot_token or bot_token == 'your_bot_token_here':
-    raise SystemExit('⚠️ مقدار BOT_TOKEN را در فایل .env کامل کنید.')
+    raise SystemExit('مقدار BOT_TOKEN را در فایل .env کامل کنید.')
 
-# ساخت فایل‌های پیش‌فرض داده
 from data import create_defaults
 create_defaults()
 
@@ -22,20 +19,18 @@ from modules import group_reply, registration, send_message
 from modules import admin_panel
 from handlers import commands
 
-CLEANUP_INTERVAL = 60  # ثانیه
+CLEANUP_INTERVAL = 60
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 LOCK_FILE = os.path.join(BASE_DIR, 'bot.lock')
 
-# نگه‌داشتن قفل تا زمانی که پروسه زنده است (برای اجرای خودکار با cron)
 _lock_handle = None
 
 
 def acquire_single_instance():
-    """جلوگیری از اجرای هم‌زمان دو نسخه از ربات (مهم برای اجرای خودکار با cron)"""
     global _lock_handle
     try:
         import fcntl
-    except ImportError:  # ویندوز: قفل فایل نداریم، اجرای معمولی ادامه می‌یابد
+    except ImportError:
         return True
     handle = open(LOCK_FILE, 'w')
     try:
@@ -51,7 +46,6 @@ def acquire_single_instance():
 
 
 async def cleanup_job(context):
-    """پاک‌سازی دوره‌ای جلسه‌های منقضی (ثبت‌نام، متن پیام، اکشن ادمین)"""
     registration.cleanup_expired()
     send_message.cleanup_expired()
     admin_panel.cleanup_expired()
@@ -62,7 +56,6 @@ def build_application():
         Application.builder()
         .token(bot_token)
         .defaults(Defaults(parse_mode=ParseMode.HTML))
-        # شبکه‌های کند یا پروکسی: مهلت‌های پیش‌فرض ۵ ثانیه کافی نیست
         .connect_timeout(20.0)
         .read_timeout(20.0)
         .write_timeout(20.0)
@@ -71,7 +64,6 @@ def build_application():
         .get_updates_read_timeout(30.0)
     )
     if proxy_url:
-        # پروکسی برای هاست‌هایی که دسترسی مستقیم به api.telegram.org ندارند
         builder = builder.proxy(proxy_url).get_updates_proxy(proxy_url)
         logger.info('استفاده از پروکسی: %s', proxy_url)
     return builder.build()
@@ -79,11 +71,10 @@ def build_application():
 
 def main():
     if not acquire_single_instance():
-        print('⚠️ نسخهٔ دیگری از ربات همین حالا در حال اجراست. اجرای این نسخه متوقف شد.')
+        print('نسخه دیگری از ربات همین حالا در حال اجراست؛ اجرای این نسخه متوقف شد.')
         return
 
     application = build_application()
-    # ترتیب مهم است: هندلرهای حالت‌دار (جلسه ثبت‌نام/پیام/پنل) قبل از fallback
     group_reply.register(application)
     registration.register(application)
     send_message.register(application)
@@ -93,13 +84,13 @@ def main():
     print('BOT IS RUNNING...!')
     try:
         application.run_polling()
-    except Exception as error:  # noqa: BLE001 - راهنمای خطاهای رایج راه‌اندازی
+    except Exception as error:
         logger.exception('ربات متوقف شد')
         print(
-            '\n⚠️ ربات نتوانست به api.telegram.org وصل شود:\n'
+            '\nربات نتوانست به api.telegram.org وصل شود:\n'
             f'   {error}\n\n'
-            '   اگر روی هاست یا سروری داخل ایران اجرا می‌کنید، تلگرام از آن شبکه\n'
-            '   در دسترس نیست. مقدار PROXY_URL را در فایل .env تنظیم کنید\n'
+            '   اگر روی سروری داخل ایران اجرا میکنید، تلگرام از آن شبکه در دسترس نیست.\n'
+            '   مقدار PROXY_URL را در فایل .env تنظیم کنید\n'
             '   (مثال: socks5://127.0.0.1:1080 یا http://127.0.0.1:8080) و دوباره اجرا کنید.\n'
         )
         raise
