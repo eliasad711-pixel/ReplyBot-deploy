@@ -1,5 +1,6 @@
 import time
 
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application, CallbackQueryHandler, MessageHandler, filters
 
 from data.storage import settings
@@ -10,6 +11,8 @@ from logs.logger_config import logger
 PENDING_TTL = 10 * 60
 
 PENDING = {}
+
+CANCEL_ROWS = InlineKeyboardMarkup([[InlineKeyboardButton('🔙 لغو', callback_data='msg:cancel')]])
 
 
 def cleanup_expired():
@@ -39,8 +42,8 @@ async def msg_start(update, context):
         await context.bot.send_message(
             user_id,
             '💬 لطفاً متن پیام خود را در همین چت ارسال کنید.\n'
-            'پیام شما ناشناس در گروه پیام نمایش داده می‌شود.\n'
-            'برای لغو، دستور /cancel را بفرستید.',
+            'پیام شما ناشناس در گروه پیام نمایش داده می‌شود.',
+            reply_markup=CANCEL_ROWS,
         )
         await query.answer('📖 به پیام خصوصی مراجعه کنید.', show_alert=True)
     except Exception:
@@ -75,8 +78,8 @@ async def start_message_private(update, context):
     PENDING[user_id] = {'ts': time.time()}
     await message.reply_text(
         '💬 لطفاً متن پیام خود را در همین چت ارسال کنید.\n'
-        'پیام شما ناشناس در گروه پیام نمایش داده می‌شود.\n'
-        'برای لغو، دستور /cancel را بفرستید.'
+        'پیام شما ناشناس در گروه پیام نمایش داده می‌شود.',
+        reply_markup=CANCEL_ROWS,
     )
 
 
@@ -110,8 +113,19 @@ async def msg_text_handler(update, context):
     await message.reply_text('✅ پیام شما ارسال شد.')
 
 
+async def msg_cancel(update, context):
+    query = update.callback_query
+    PENDING.pop(query.from_user.id, None)
+    await query.answer('لغو شد.')
+    try:
+        await query.edit_message_text('❌ لغو شد.')
+    except Exception:
+        pass
+
+
 def register(application: Application):
     application.add_handler(CallbackQueryHandler(msg_start, pattern=r'^msg:start$'), group=1)
+    application.add_handler(CallbackQueryHandler(msg_cancel, pattern=r'^msg:cancel$'), group=1)
     application.add_handler(
         MessageHandler(filters.ChatType.PRIVATE & pending_text_filter, msg_text_handler),
         group=2,

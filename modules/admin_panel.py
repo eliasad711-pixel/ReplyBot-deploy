@@ -15,6 +15,8 @@ PENDING_TTL = 5 * 60
 
 PENDING = {}
 
+CANCEL_ROWS = InlineKeyboardMarkup([[InlineKeyboardButton('🔙 لغو', callback_data='adm:cancel')]])
+
 ADMIN_STATUSES = {
     ChatMemberStatus.OWNER,
     ChatMemberStatus.ADMINISTRATOR,
@@ -311,6 +313,15 @@ async def admin_callback(update: Update, context):
         await query.answer()
         return
 
+    if data == 'adm:cancel':
+        PENDING.pop(chat_id, None)
+        await query.answer('لغو شد.')
+        try:
+            await query.edit_message_text('❌ لغو شد.')
+        except Exception:
+            pass
+        return
+
     if data == 'adm:c':
         await query.edit_message_text(_courses_text(), reply_markup=_courses_rows())
         await query.answer()
@@ -318,7 +329,7 @@ async def admin_callback(update: Update, context):
 
     if data == 'adm:c:add':
         PENDING[chat_id] = {'action': 'c_add', 'ts': time.time()}
-        await context.bot.send_message(chat_id, '➕ عنوان دورهٔ جدید را ارسال کنید. (لغو: /cancel)')
+        await context.bot.send_message(chat_id, '➕ عنوان دورهٔ جدید را ارسال کنید.', reply_markup=CANCEL_ROWS)
         await query.answer()
         return
 
@@ -334,7 +345,7 @@ async def admin_callback(update: Update, context):
 
     if data.startswith('adm:c:title:'):
         PENDING[chat_id] = {'action': 'c_title', 'course_id': parts[3], 'ts': time.time()}
-        await context.bot.send_message(chat_id, '✏️ عنوان جدید دوره را ارسال کنید. (لغو: /cancel)')
+        await context.bot.send_message(chat_id, '✏️ عنوان جدید دوره را ارسال کنید.', reply_markup=CANCEL_ROWS)
         await query.answer()
         return
 
@@ -376,7 +387,7 @@ async def admin_callback(update: Update, context):
 
     if data.startswith('adm:q:edit:'):
         PENDING[chat_id] = {'action': 'q_edit', 'course_id': parts[3], 'index': int(parts[4]), 'ts': time.time()}
-        await context.bot.send_message(chat_id, '✏️ متن جدید سؤال را ارسال کنید. (لغو: /cancel)')
+        await context.bot.send_message(chat_id, '✏️ متن جدید سؤال را ارسال کنید.', reply_markup=CANCEL_ROWS)
         await query.answer()
         return
 
@@ -411,7 +422,9 @@ async def admin_callback(update: Update, context):
             chat_id,
             '➕ متن سؤال جدید را ارسال کنید.\n'
             'برای سؤال گزینه‌ای، گزینه‌ها را با | جدا کنید:\n'
-            'مثال: وضعیت شما؟ | دانشجو هستم | دانشجو نیستم\n(لغو: /cancel)')
+            'مثال: وضعیت شما؟ | دانشجو هستم | دانشجو نیستم',
+            reply_markup=CANCEL_ROWS,
+        )
         await query.answer()
         return
 
@@ -425,7 +438,9 @@ async def admin_callback(update: Update, context):
         await context.bot.send_message(
             chat_id,
             '🔘 گزینه‌های سؤال را بفرستید؛ هر گزینه در یک خط، یا با | جدا کنید.\n'
-            'مثال: دانشجو هستم | دانشجو نیستم\n(لغو: /cancel)')
+            'مثال: دانشجو هستم | دانشجو نیستم',
+            reply_markup=CANCEL_ROWS,
+        )
         await query.answer()
         return
 
@@ -460,8 +475,8 @@ async def admin_callback(update: Update, context):
             '👥 تنظیم گروه پیام:\n'
             '• در خود گروه دستور /setgroup را بفرستید، یا\n'
             '• آیدی عددی گروه (منفی، مثل ‎-1001234567890) را همین‌جا بفرستید، یا\n'
-            '• یک پیام از گروه را به همین چت فوروارد کنید.\n'
-            '(لغو: /cancel)',
+            '• یک پیام از گروه را به همین چت فوروارد کنید.',
+            reply_markup=CANCEL_ROWS,
         )
         await query.answer()
         return
@@ -474,8 +489,8 @@ async def admin_callback(update: Update, context):
             '• در خود کانال/گروه دستور /setgroup را بفرستید، یا\n'
             '• یک پیام از آن چت را به همین چت فوروارد کنید، یا\n'
             '• آیدی عددی آن چت (مثل ‎-1001234567890) را همین‌جا بفرستید.\n'
-            'برای کانال، ربات باید ادمین باشد تا ثبت‌نام‌ها را بفرستد و ویرایش ممکن باشد.\n'
-            '(لغو: /cancel)',
+            'برای کانال، ربات باید ادمین باشد تا ثبت‌نام‌ها را بفرستد و ویرایش ممکن باشد.',
+            reply_markup=CANCEL_ROWS,
         )
         await query.answer()
         return
@@ -487,8 +502,8 @@ async def admin_callback(update: Update, context):
             '📢 تنظیم کانال اطلاعیه (تنها جای دکمه‌های اینلاین ثبت‌نام و پیام):\n'
             '• یک پست از آن کانال را به همین چت فوروارد کنید، یا\n'
             '• آیدی عددی آن چت (مثل ‎-1001234567890) را همین‌جا بفرستید.\n'
-            'ربات باید ادمین این کانال باشد تا پیام اطلاعیه را بفرستد.\n'
-            '(لغو: /cancel)',
+            'ربات باید ادمین این کانال باشد تا پیام اطلاعیه را بفرستد.',
+            reply_markup=CANCEL_ROWS,
         )
         await query.answer()
         return
