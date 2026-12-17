@@ -125,7 +125,7 @@ def _prune_group_messages():
 
 class _GroupAnnounceFilter(filters.MessageFilter):
     def filter(self, message):
-        if not message.text or message.text.startswith('/'):
+        if message.text and message.text.startswith('/'):
             return False
         target = message.reply_to_message
         if not target:
@@ -188,16 +188,27 @@ async def user_group_reply(update, context):
         header = f'👤 {esc(user.first_name) or "کاربر"}'
         if user.username:
             header += f' | @{esc(user.username)}'
+        body = esc(message.text) if message.text else '📎 (عکس یا فایل بدون متن)'
         text = (
             '💬 پیام جدید از گروه\n'
             f'{header}\n'
             f'🆔 <code>{user.id}</code>\n'
             '——————————\n'
-            f'{esc(message.text)}'
+            f'{body}'
         )
         sent = await send_to_admins(context.bot, text, reply_markup=ban_keyboard(user.id))
         for admin_chat_id, msg_id in sent:
             _remember_forward(admin_chat_id, msg_id, user.id, message.message_id)
+            if not message.text:
+                try:
+                    copied = await context.bot.copy_message(
+                        chat_id=admin_chat_id, from_chat_id=message.chat_id,
+                        message_id=message.message_id,
+                        reply_parameters=ReplyParameters(message_id=msg_id),
+                    )
+                    _remember_forward(admin_chat_id, copied.message_id, user.id, message.message_id)
+                except Exception as exc:
+                    logger.warning('کپی پیام کاربر برای ادمین ناموفق بود: %s', exc)
         if sent:
             await message.reply_text('✅ پیام شما ارسال شد.')
         else:

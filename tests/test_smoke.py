@@ -1,6 +1,10 @@
+import asyncio
+import json
 import os
 import sys
+import time
 import unittest
+from types import SimpleNamespace
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
@@ -140,6 +144,186 @@ class PanelTest(unittest.TestCase):
             forward_origin = _Origin()
 
         self.assertEqual(admin_panel._forwarded_chat_id(_Message()), -1001234567890)
+
+
+class _FakeChat:
+    def __init__(self, chat_type):
+        self.type = chat_type
+
+
+class _FakeMember:
+    def __init__(self, status):
+        self.status = status
+
+
+class _FakeBot:
+    id = 777
+
+    def __init__(self, chat_type='supergroup', status='administrator'):
+        self.chat_type = chat_type
+        self.status = status
+
+    async def get_chat(self, chat_id):
+        return _FakeChat(self.chat_type)
+
+    async def get_chat_member(self, chat_id, user_id):
+        return _FakeMember(self.status)
+
+
+class TargetsTest(unittest.TestCase):
+    def setUp(self):
+        self._saved = json.loads(json.dumps(settings.data))
+        for key in ('message_group_id', 'registration_channel_id', 'announce_channel_id'):
+            settings.data[key] = None
+
+    def tearDown(self):
+        settings.data.clear()
+        settings.data.update(self._saved)
+        settings.save()
+
+    def test_set_all_targets(self):
+        loop = asyncio.new_event_loop()
+        try:
+            bot = _FakeBot()
+            loop.run_until_complete(admin_panel._apply_target(bot, -1001, False, key='message_group_id'))
+            loop.run_until_complete(admin_panel._apply_target(bot, -1002, True, key='registration_channel_id'))
+            loop.run_until_complete(admin_panel._apply_target(bot, -1003, True, key='announce_channel_id'))
+        finally:
+            loop.close()
+        self.assertEqual(settings.data['message_group_id'], -1001)
+        self.assertEqual(settings.data['registration_channel_id'], -1002)
+        self.assertEqual(settings.data['announce_channel_id'], -1003)
+
+    def test_duplicate_target_rejected(self):
+        loop = asyncio.new_event_loop()
+        try:
+            bot = _FakeBot()
+            loop.run_until_complete(admin_panel._apply_target(bot, -1001, False, key='message_group_id'))
+            with self.assertRaises(ValueError):
+                loop.run_until_complete(
+                    admin_panel._apply_target(bot, -1001, True, key='registration_channel_id'))
+        finally:
+            loop.close()
+
+    def test_channel_needs_bot_admin(self):
+        loop = asyncio.new_event_loop()
+        try:
+            bot = _FakeBot(chat_type='channel', status='member')
+            with self.assertRaises(ValueError):
+                loop.run_until_complete(
+                    admin_panel._apply_target(bot, -1002, True, key='registration_channel_id'))
+        finally:
+            loop.close()
+
+
+class IntroTest(unittest.TestCase):
+    def test_new_session_starts_with_intro(self):
+        settings.data['courses'] = [{'id': '1', 'title': 'الف', 'enabled': True,
+                                     'questions': [{'text': 'وضعیت؟', 'options': ['الف', 'ب']}]}]
+        session = registration._new_session('1')
+        self.assertEqual(session['stage'], 'intro')
+        text, rows = registration._intro_screen(session)
+        self.assertEqual(rows.inline_keyboard[0][0].text, '✅ ادامه ثبت‌نام')
+        self.assertEqual(rows.inline_keyboard[0][0].callback_data, 'reg:go')
+        self.assertIn('الف', text)
+
+    def test_option_question_text_in_summary(self):
+        settings.data['courses'] = [{'id': '1', 'title': 'د', 'enabled': True,
+                                     'questions': [{'text': 'وضعیت شما؟', 'options': ['دانشجو', 'غیر']}]}]
+        session = {'stage': 'sum', 'course_id': '1', 'index': 0, 'answers': ['دانشجو'], 'msg_id': None, 'ts': 0}
+        text, _ = registration._summary_screen(session)
+        self.assertIn('وضعیت شما؟', text)
+        self.assertNotIn("'options'", text)
+
+    def test_option_question_text_in_channel_post(self):
+        record = {
+            'user_id': 1, 'first_name': 'کاربر', 'course': 'د',
+            'questions': [{'text': 'وضعیت شما؟', 'options': ['دانشجو', 'غیر']}],
+            'answers': ['دانشجو'], 'submitted_at': '2025-01-01 10:00',
+        }
+        text = format_registration(record)
+        self.assertIn('وضعیت شما؟', text)
+        self.assertNotIn("'options'", text)
+
+
+class ReplyFilterTest(unittest.TestCase):
+    class _User:
+        def __init__(self, uid, is_bot=False):
+            self.id = uid
+            self.is_bot = is_bot
+
+    class _Msg:
+        def __init__(self, text=None, reply_to=None, from_user=None):
+            self.text = text
+            self.caption = None
+            self.reply_to_message = reply_to
+            self.from_user = from_user
+
+    def test_admin_group_reply_filter(self):
+        _User, _Msg = self._User, self._Msg
+        target = _Msg(from_user=_User(12345))
+        admin_reply = _Msg(text='پاسخ', reply_to=target, from_user=_User(100000001))
+        self.assertTrue(group_reply.admin_group_reply_filter.filter(admin_reply))
+        user_reply = _Msg(text='عادی', reply_to=target, from_user=_User(12345))
+        self.assertFalse(group_reply.admin_group_reply_filter.filter(user_reply))
+        media_reply = _Msg(text=None, reply_to=target, from_user=_User(100000001))
+        self.assertTrue(group_reply.admin_group_reply_filter.filter(media_reply))
+        bot_reply = _Msg(text='ربات', reply_to=target, from_user=_User(999, True))
+        self.assertFalse(group_reply.admin_group_reply_filter.filter(bot_reply))
+
+    def test_admin_private_reply_filter(self):
+        key = 999001
+        group_reply.FORWARD_MAP[key] = {'chat_id': 1, 'user_id': 2, 'user_msg_id': 3, 'ts': time.time()}
+        try:
+            msg = self._Msg(text='جواب', reply_to=SimpleNamespace(message_id=key),
+                            from_user=self._User(100000001))
+            self.assertTrue(group_reply.admin_reply_filter.filter(msg))
+            media = self._Msg(text=None, reply_to=SimpleNamespace(message_id=key),
+                              from_user=self._User(100000001))
+            self.assertTrue(group_reply.admin_reply_filter.filter(media))
+        finally:
+            group_reply.FORWARD_MAP.pop(key, None)
+
+    def test_group_message_map_keeps_user_msg_id(self):
+        group_reply.remember_group_message(888001, 12345, 777001)
+        try:
+            item = group_reply.GROUP_MSG_MAP.get(888001)
+            self.assertIsNotNone(item)
+            self.assertEqual(item.get('user_msg_id'), 777001)
+        finally:
+            group_reply.GROUP_MSG_MAP.pop(888001, None)
+
+
+class SendMessageTest(unittest.TestCase):
+    def test_anonymous_message_is_copied(self):
+        calls = []
+
+        class _Bot:
+            async def copy_message(self, **kwargs):
+                calls.append(kwargs)
+                return SimpleNamespace(message_id=4242)
+
+        async def _reply(text, **kwargs):
+            return SimpleNamespace(message_id=1)
+
+        user = SimpleNamespace(id=555111, first_name='علی', username=None)
+        message = SimpleNamespace(
+            message_id=33, text=None, caption=None, from_user=user, reply_text=_reply)
+        update = SimpleNamespace(message=message, effective_message=message, effective_user=user)
+        context = SimpleNamespace(bot=_Bot())
+
+        prev = settings.data.get('message_group_id')
+        settings.data['message_group_id'] = -100999
+        try:
+            asyncio.run(send_message.msg_text_handler(update, context))
+        finally:
+            settings.data['message_group_id'] = prev
+            group_reply.GROUP_MSG_MAP.pop(4242, None)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]['chat_id'], -100999)
+        self.assertEqual(calls[0]['from_chat_id'], 555111)
+        self.assertEqual(calls[0]['message_id'], 33)
+        self.assertIn('reply_markup', calls[0])
 
 
 if __name__ == '__main__':

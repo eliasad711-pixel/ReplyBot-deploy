@@ -281,19 +281,15 @@ async def _apply_target(bot, chat_id, need_channel, key=None):
             if member.status not in ADMIN_STATUSES:
                 raise ValueError(
                     'ربات در این کانال ادمین نیست؛ اول ربات را با دسترسی ارسال پیام ادمین کنید.')
-        if key is None:
-            key = 'registration_channel_id'
-            others = ['message_group_id']
     else:
         if chat.type not in (ChatType.GROUP, ChatType.SUPERGROUP, 'group', 'supergroup'):
             raise ValueError('این چت گروه نیست؛ برای گروه پیام یک گروه انتخاب کنید.')
-        if key is None:
-            key = 'message_group_id'
-            others = ['registration_channel_id']
-    if key == 'announce_channel_id':
-        others = ['message_group_id', 'registration_channel_id']
+    if key is None:
+        key = 'registration_channel_id' if need_channel else 'message_group_id'
+    others = [k for k in ('message_group_id', 'registration_channel_id', 'announce_channel_id')
+              if k != key]
     for other in others:
-        if other != key and settings.data.get(other) and int(settings.data[other]) == int(chat_id):
+        if settings.data.get(other) and int(settings.data[other]) == int(chat_id):
             raise ValueError('این چت از قبل به‌عنوان چت دیگری ثبت شده است؛ چت‌ها باید جدا باشند.')
     settings.data[key] = chat_id
     settings.save()
