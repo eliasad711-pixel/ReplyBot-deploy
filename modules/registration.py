@@ -214,7 +214,7 @@ def _course_picker_rows():
     rows = []
     for course in enabled_courses():
         rows.append([InlineKeyboardButton(
-            f'🎓 {course.get("title", "دوره")}', callback_data=f"reg:course:{course.get('id')}")])
+            course.get('title', 'دوره'), callback_data=f"reg:course:{course.get('id')}")])
     return InlineKeyboardMarkup(rows) if rows else None
 
 

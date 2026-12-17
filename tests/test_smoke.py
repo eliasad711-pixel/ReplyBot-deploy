@@ -13,6 +13,7 @@ if ROOT not in sys.path:
 os.environ.setdefault('BOT_TOKEN', '123456:TEST-TOKEN')
 os.environ.setdefault('ADMIN_IDS', '100000001')
 
+from telegram import InlineKeyboardMarkup
 from telegram.ext import Application
 
 from data.storage import settings
@@ -227,15 +228,52 @@ class IntroTest(unittest.TestCase):
         self.assertEqual(rows.inline_keyboard[0][0].callback_data, 'reg:go')
         self.assertIn('الف', text)
 
-    def test_course_picker_shows_course_names(self):
+    def test_course_picker_uses_exact_titles_for_active_courses(self):
         settings.data['courses'] = [
-            {'id': '1', 'title': 'الف', 'questions': ['نام؟'], 'enabled': True},
-            {'id': '2', 'title': 'ب', 'questions': [], 'enabled': False},
+            {'id': '1', 'title': 'کارگاه الف', 'questions': ['نام؟'], 'enabled': True},
+            {'id': '2', 'title': 'دورهٔ خاموش', 'questions': ['نام؟'], 'enabled': False},
+            {'id': '3', 'title': 'کارگاه ب', 'questions': ['نام؟'], 'enabled': True},
         ]
         rows = registration._course_picker_rows()
-        self.assertEqual(len(rows.inline_keyboard), 1)
-        self.assertEqual(rows.inline_keyboard[0][0].text, '🎓 الف')
-        self.assertEqual(rows.inline_keyboard[0][0].callback_data, 'reg:course:1')
+        self.assertIsInstance(rows, InlineKeyboardMarkup)
+        self.assertEqual([row[0].text for row in rows.inline_keyboard], ['کارگاه الف', 'کارگاه ب'])
+        self.assertEqual([row[0].callback_data for row in rows.inline_keyboard],
+                         ['reg:course:1', 'reg:course:3'])
+
+    def test_selecting_course_starts_its_registration_intro(self):
+        user_id = 543219876
+        settings.data['courses'] = [
+            {'id': '1', 'title': 'کارگاه الف', 'questions': ['نام؟'], 'enabled': True},
+            {'id': '2', 'title': 'کارگاه ب', 'questions': ['نام؟'], 'enabled': True},
+        ]
+        registration.SESSIONS.pop(user_id, None)
+        saved_sessions = registration._save_sessions
+        registration._save_sessions = lambda: None
+        calls = []
+
+        class _Bot:
+            async def send_message(self, chat_id, text, reply_markup=None):
+                calls.append((chat_id, text, reply_markup))
+                return SimpleNamespace(message_id=900)
+
+        class _Query:
+            data = 'reg:course:2'
+            from_user = SimpleNamespace(id=user_id)
+
+            async def answer(self, *args, **kwargs):
+                pass
+
+        try:
+            asyncio.run(registration.reg_callback(
+                SimpleNamespace(callback_query=_Query()), SimpleNamespace(bot=_Bot())))
+            session = registration.SESSIONS[user_id]
+            self.assertEqual(session['course_id'], '2')
+            self.assertEqual(session['stage'], 'intro')
+            self.assertIn('کارگاه ب', calls[0][1])
+            self.assertEqual(calls[0][2].inline_keyboard[0][0].callback_data, 'reg:go')
+        finally:
+            registration.SESSIONS.pop(user_id, None)
+            registration._save_sessions = saved_sessions
 
     def test_option_question_text_in_summary(self):
         settings.data['courses'] = [{'id': '1', 'title': 'د', 'enabled': True,
