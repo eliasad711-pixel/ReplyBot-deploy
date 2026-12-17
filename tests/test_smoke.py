@@ -227,6 +227,16 @@ class IntroTest(unittest.TestCase):
         self.assertEqual(rows.inline_keyboard[0][0].callback_data, 'reg:go')
         self.assertIn('الف', text)
 
+    def test_course_picker_shows_course_names(self):
+        settings.data['courses'] = [
+            {'id': '1', 'title': 'الف', 'questions': ['نام؟'], 'enabled': True},
+            {'id': '2', 'title': 'ب', 'questions': [], 'enabled': False},
+        ]
+        rows = registration._course_picker_rows()
+        self.assertEqual(len(rows.inline_keyboard), 1)
+        self.assertEqual(rows.inline_keyboard[0][0].text, '🎓 الف')
+        self.assertEqual(rows.inline_keyboard[0][0].callback_data, 'reg:course:1')
+
     def test_option_question_text_in_summary(self):
         settings.data['courses'] = [{'id': '1', 'title': 'د', 'enabled': True,
                                      'questions': [{'text': 'وضعیت شما؟', 'options': ['دانشجو', 'غیر']}]}]

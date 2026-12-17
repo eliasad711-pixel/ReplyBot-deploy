@@ -238,22 +238,9 @@ async def _start_session(query, context):
     if not settings.data.get('register_button_enabled', True):
         await query.answer('⚠️ ثبت‌نام غیرفعال است.', show_alert=True)
         return
-    announce = settings.data.get('announce') or {}
-    course = get_course(announce.get('course_id'))
-    if not course or not course.get('enabled', True):
-        enabled = enabled_courses()
-        if len(enabled) == 1:
-            course = enabled[0]
-        else:
-            try:
-                await context.bot.send_message(
-                    user_id, '🎓 دورهٔ موردنظر را انتخاب کنید:', reply_markup=_course_picker_rows())
-                await query.answer('📖 فهرست دوره‌ها در پیام خصوصی ارسال شد.', show_alert=True)
-            except Exception:
-                await query.answer('⚠️ ابتدا ربات را استارت کنید.', show_alert=True)
-            return
-    if not course.get('questions'):
-        await query.answer('⚠️ هنوز سؤالی برای این دوره تعریف نشده است.', show_alert=True)
+    enabled = enabled_courses()
+    if not enabled:
+        await query.answer('⚠️ فعلاً دوره‌ای برای ثبت‌نام باز نیست.', show_alert=True)
         return
     session = SESSIONS.get(user_id)
     if session:
@@ -263,10 +250,12 @@ async def _start_session(query, context):
         except Exception:
             await query.answer('⚠️ ابتدا ربات را استارت کنید.', show_alert=True)
         return
-    if await _begin_session(context, user_id, course.get('id')):
-        await query.answer('📖 فرم ثبت‌نام در پیام خصوصی برای شما ارسال شد.', show_alert=True)
-    else:
-        await query.answer('⚠️ ابتدا ربات را استارت کنید و دوباره تلاش کنید.', show_alert=True)
+    try:
+        await context.bot.send_message(
+            user_id, '🎓 دورهٔ موردنظر را انتخاب کنید:', reply_markup=_course_picker_rows())
+        await query.answer('📖 فهرست دوره‌ها در پیام خصوصی ارسال شد.', show_alert=True)
+    except Exception:
+        await query.answer('⚠️ ابتدا ربات را استارت کنید.', show_alert=True)
 
 
 async def start_registration_private(update, context):
@@ -286,16 +275,6 @@ async def start_registration_private(update, context):
     enabled = enabled_courses()
     if not enabled:
         await message.reply_text('⚠️ فعلاً دوره‌ای برای ثبت‌نام باز نیست.')
-        return
-    if len(enabled) == 1:
-        course = enabled[0]
-        if not course.get('questions'):
-            await message.reply_text('⚠️ هنوز سؤالی برای این دوره تعریف نشده است.')
-            return
-        if await _begin_session(context, user_id, course.get('id')):
-            await message.reply_text('📖 فرم ثبت‌نام برای شما ارسال شد.')
-        else:
-            await message.reply_text('⚠️ در ارسال فرم مشکلی پیش آمد؛ دوباره تلاش کنید.')
         return
     await message.reply_text('🎓 دورهٔ موردنظر را انتخاب کنید:', reply_markup=_course_picker_rows())
 
