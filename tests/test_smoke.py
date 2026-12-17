@@ -254,6 +254,7 @@ class ReplyFilterTest(unittest.TestCase):
 
     class _Msg:
         def __init__(self, text=None, reply_to=None, from_user=None):
+            self.message_id = 0
             self.text = text
             self.caption = None
             self.reply_to_message = reply_to
