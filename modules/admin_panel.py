@@ -71,16 +71,16 @@ def _menu_rows():
          InlineKeyboardButton('📢 ارسال اطلاعیه', callback_data='adm:ann')],
         [
             InlineKeyboardButton(
-                _toggle_label('message_button_enabled', '💬 دکمه پیام: فعال', '💬 دکمه پیام: خاموش'),
+                _toggle_label('message_button_enabled', '💬 دکمهٔ پیام: فعال', '💬 دکمهٔ پیام: خاموش'),
                 callback_data='adm:tgl:msg',
             ),
             InlineKeyboardButton(
-                _toggle_label('register_button_enabled', '📝 دکمه ثبت‌نام: فعال', '📝 دکمه ثبت‌نام: خاموش'),
+                _toggle_label('register_button_enabled', '📝 دکمهٔ ثبت‌نام: فعال', '📝 دکمهٔ ثبت‌نام: خاموش'),
                 callback_data='adm:tgl:reg',
             ),
         ],
         [InlineKeyboardButton('🚫 کاربران مسدود', callback_data='adm:ban')],
-        [InlineKeyboardButton('🔄 بروزرسانی', callback_data='adm:menu')],
+        [InlineKeyboardButton('🔄 به‌روزرسانی', callback_data='adm:menu')],
     ])
 
 
@@ -247,7 +247,7 @@ def _banned_text():
     for i, uid in enumerate(banned, 1):
         lines.append(f'{i}. 🆔 <code>{uid}</code>')
     lines.append('——————————')
-    lines.append('برای رفع مسدودی، روی دکمه هر کاربر بزنید.')
+    lines.append('برای رفع مسدودی، روی دکمهٔ هر کاربر بزنید.')
     return '\n'.join(lines)
 
 
@@ -553,7 +553,7 @@ async def admin_callback(update: Update, context):
         settings.save()
         await group_reply.update_announce(context.bot)
         await query.edit_message_text(_menu_text(), reply_markup=_menu_rows())
-        await query.answer('وضعیت دکمه پیام تغییر کرد.')
+        await query.answer('وضعیت دکمهٔ پیام تغییر کرد.')
         return
 
     if data == 'adm:tgl:reg':
@@ -561,7 +561,7 @@ async def admin_callback(update: Update, context):
         settings.save()
         await group_reply.update_announce(context.bot)
         await query.edit_message_text(_menu_text(), reply_markup=_menu_rows())
-        await query.answer('وضعیت دکمه ثبت‌نام تغییر کرد.')
+        await query.answer('وضعیت دکمهٔ ثبت‌نام تغییر کرد.')
         return
 
     if data == 'adm:r':
@@ -629,7 +629,7 @@ async def ban_callback(update: Update, context):
     try:
         await query.edit_message_reply_markup(reply_markup=ban_keyboard(target_id))
     except Exception as exc:
-        logger.warning('بروزرسانی دکمه مسدودی ناموفق بود: %s', exc)
+        logger.warning('به‌روزرسانی دکمهٔ مسدودی ناموفق بود: %s', exc)
     await query.answer(
         '⛔️ کاربر مسدود شد.' if banned else '✅ مسدودی کاربر برداشته شد.',
         show_alert=True,
@@ -756,7 +756,7 @@ async def admin_text_handler(update, context):
         if course:
             course['title'] = text
             settings.save()
-            await context.bot.send_message(admin_id, '✅ عنوان دوره بروزرسانی شد.')
+            await context.bot.send_message(admin_id, '✅ عنوان دوره به‌روز شد.')
             text_view, rows_view = _course_view(course)
             await context.bot.send_message(admin_id, text_view, reply_markup=rows_view)
         else:
@@ -809,7 +809,7 @@ async def admin_text_handler(update, context):
             questions[i] = _parse_question_input(text, questions[i])
             settings.save()
             registration.clear_all_sessions()
-            await context.bot.send_message(admin_id, '✅ متن سؤال بروزرسانی شد.')
+            await context.bot.send_message(admin_id, '✅ متن سؤال به‌روز شد.')
         else:
             await context.bot.send_message(admin_id, '⚠️ این سؤال یا دوره دیگر وجود ندارد.')
         if course:

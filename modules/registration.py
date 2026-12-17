@@ -361,7 +361,7 @@ async def reg_callback(update: Update, context):
 
     session = SESSIONS.get(user_id)
     if not session:
-        await query.answer('جلسه ثبت‌نامی فعال نیست؛ از دکمه ثبت‌نام شروع کنید.', show_alert=True)
+        await query.answer('جلسه ثبت‌نامی فعال نیست؛ از دکمهٔ ثبت‌نام شروع کنید.', show_alert=True)
         return
 
     if not get_course(session.get('course_id')):
@@ -449,7 +449,7 @@ async def reg_callback(update: Update, context):
         _save_sessions()
         await query.answer('ثبت‌نام لغو شد.', show_alert=True)
         try:
-            await query.edit_message_text('❌ ثبت‌نام لغو شد. برای شروع دوباره، دکمه ثبت‌نام را بزنید.')
+            await query.edit_message_text('❌ ثبت‌نام لغو شد. برای شروع دوباره، دکمهٔ ثبت‌نام را بزنید.')
         except Exception:
             pass
     else:
