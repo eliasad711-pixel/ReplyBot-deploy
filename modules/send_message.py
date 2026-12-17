@@ -4,7 +4,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application, CallbackQueryHandler, MessageHandler, filters
 
 from data.storage import settings
-from handlers.utils import KEYBOARD_TEXTS, ban_keyboard, is_banned, user_limiter
+from handlers.utils import KEYBOARD_TEXTS, ban_keyboard, esc, is_banned, user_limiter
 from modules.group_reply import remember_group_message
 from logs.logger_config import logger
 
@@ -103,11 +103,21 @@ async def msg_text_handler(update, context):
             chat_id=group_id, from_chat_id=user.id, message_id=message.message_id,
             reply_markup=ban_keyboard(user.id),
         )
-        remember_group_message(sent.message_id, user.id, message.message_id)
+        msg_id = sent.message_id
     except Exception as exc:
-        logger.warning('ارسال پیام کاربر به گروه پیام ناموفق بود: %s', exc)
-        await message.reply_text('⚠️ در ارسال پیام مشکلی پیش آمد؛ بعداً دوباره تلاش کنید.')
-        return
+        logger.warning('کپی فنی پیام ناموفق بود؛ ارسال متنی: %s', exc)
+        try:
+            sent = await context.bot.send_message(
+                group_id,
+                '💬 پیام ناشناس\n——————————\n' + esc(message.text or '📎 (عکس یا فایل)'),
+                reply_markup=ban_keyboard(user.id),
+            )
+            msg_id = sent.message_id
+        except Exception as exc2:
+            logger.warning('ارسال پیام کاربر به گروه پیام ناموفق بود: %s', exc2)
+            await message.reply_text('⚠️ در ارسال پیام مشکلی پیش آمد؛ بعداً دوباره تلاش کنید.')
+            return
+    remember_group_message(msg_id, user.id, message.message_id)
     await message.reply_text('✅ پیام شما ارسال شد.')
 
 

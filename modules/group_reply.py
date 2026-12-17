@@ -264,23 +264,19 @@ async def admin_reply_in_group(update, context):
             return
         user_id = author.id
         user_msg_id = None
+    reply_to = ReplyParameters(message_id=user_msg_id) if user_msg_id else None
     try:
-        if user_msg_id:
-            try:
-                await context.bot.copy_message(
-                    chat_id=user_id, from_chat_id=message.chat_id,
-                    message_id=message.message_id,
-                    reply_parameters=ReplyParameters(message_id=user_msg_id),
-                )
-            except Exception as exc:
-                logger.warning('ارسال پاسخ به‌صورت ریپلای ناموفق بود: %s', exc)
-                await context.bot.copy_message(
-                    chat_id=user_id, from_chat_id=message.chat_id,
-                    message_id=message.message_id)
-        else:
+        try:
             await context.bot.copy_message(
                 chat_id=user_id, from_chat_id=message.chat_id,
-                message_id=message.message_id)
+                message_id=message.message_id, reply_parameters=reply_to)
+        except Exception as exc:
+            logger.warning('کپی فنی پاسخ ناموفق بود؛ ارسال متنی: %s', exc)
+            text = '👤 پاسخ مدیریت:\n\n' + esc(message.text or '📎 (عکس یا فایل)')
+            if reply_to:
+                await context.bot.send_message(user_id, text, reply_parameters=reply_to)
+            else:
+                await context.bot.send_message(user_id, text)
         await message.reply_text('✅ پاسخ برای کاربر خصوصی ارسال شد.')
     except Exception as exc:
         logger.warning('ارسال پاسخ ادمین به کاربر ناموفق بود: %s', exc)
