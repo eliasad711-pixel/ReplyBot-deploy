@@ -4,7 +4,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application, CallbackQueryHandler, MessageHandler, filters
 
 from data.storage import settings
-from handlers.utils import KEYBOARD_TEXTS, ban_keyboard, esc, is_banned, user_limiter
+from handlers.utils import KEYBOARD_TEXTS, ban_keyboard, is_banned, user_limiter
 from modules.group_reply import remember_group_message
 from logs.logger_config import logger
 
@@ -41,7 +41,7 @@ async def msg_start(update, context):
     try:
         await context.bot.send_message(
             user_id,
-            '💬 لطفاً متن پیام خود را در همین چت ارسال کنید.\n'
+            '💬 لطفاً پیام خود را (متن، عکس، فایل...) در همین چت ارسال کنید.\n'
             'پیام شما ناشناس در گروه پیام نمایش داده می‌شود.',
             reply_markup=CANCEL_ROWS,
         )
@@ -53,11 +53,11 @@ async def msg_start(update, context):
 
 class _PendingTextFilter(filters.MessageFilter):
     def filter(self, message):
-        if not message.text or message.text.startswith('/'):
+        if message.text and message.text.startswith('/'):
             return False
-        if message.text in KEYBOARD_TEXTS:
+        if message.text and message.text in KEYBOARD_TEXTS:
             return False
-        return message.from_user.id in PENDING
+        return message.from_user is not None and message.from_user.id in PENDING
 
 
 pending_text_filter = _PendingTextFilter()
@@ -77,7 +77,7 @@ async def start_message_private(update, context):
         return
     PENDING[user_id] = {'ts': time.time()}
     await message.reply_text(
-        '💬 لطفاً متن پیام خود را در همین چت ارسال کنید.\n'
+        '💬 لطفاً پیام خود را (متن، عکس، فایل...) در همین چت ارسال کنید.\n'
         'پیام شما ناشناس در گروه پیام نمایش داده می‌شود.',
         reply_markup=CANCEL_ROWS,
     )
@@ -98,13 +98,11 @@ async def msg_text_handler(update, context):
     if not group_id:
         await message.reply_text('⚠️ گروه پیام هنوز تنظیم نشده است؛ بعداً دوباره تلاش کنید.')
         return
-    text = (
-        '💬 پیام ناشناس\n'
-        '——————————\n'
-        f'{esc(message.text)}'
-    )
     try:
-        sent = await context.bot.send_message(group_id, text, reply_markup=ban_keyboard(user.id))
+        sent = await context.bot.copy_message(
+            chat_id=group_id, from_chat_id=user.id, message_id=message.message_id,
+            reply_markup=ban_keyboard(user.id),
+        )
         remember_group_message(sent.message_id, user.id, message.message_id)
     except Exception as exc:
         logger.warning('ارسال پیام کاربر به گروه پیام ناموفق بود: %s', exc)

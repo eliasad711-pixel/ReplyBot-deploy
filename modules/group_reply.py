@@ -5,7 +5,7 @@ from telegram.ext import Application, MessageHandler, filters
 
 from data.storage import get_course, load_state_dict, save_state_dict, settings
 from handlers.config import is_admin
-from handlers.utils import ban_keyboard, esc, is_banned, send_to_admins, user_limiter
+from handlers.utils import KEYBOARD_TEXTS, ban_keyboard, esc, is_banned, send_to_admins, user_limiter
 from logs.logger_config import logger
 
 BTN_REG = 'reg:start'
@@ -145,7 +145,7 @@ group_announce_filter = _GroupAnnounceFilter()
 
 class _AdminReplyFilter(filters.MessageFilter):
     def filter(self, message):
-        if not message.text:
+        if message.text and (message.text.startswith('/') or message.text in KEYBOARD_TEXTS):
             return False
         if not message.reply_to_message:
             return False
@@ -159,7 +159,7 @@ class _AdminGroupReplyFilter(filters.MessageFilter):
     """ادمینی که در گروه پیام روی پیام یک کاربر ریپلای زده است"""
 
     def filter(self, message):
-        if not message.text or message.text.startswith('/'):
+        if message.text and message.text.startswith('/'):
             return False
         target = message.reply_to_message
         if not target:
@@ -219,15 +219,17 @@ async def admin_group_reply(update, context):
         await message.reply_text('⚠️ پیام اصلی قدیمی شده؛ لطفاً از خود گروه پاسخ دهید.')
         return
     try:
-        sent = await context.bot.send_message(
-            group_id,
-            '👤 پاسخ مدیریت:\n\n' + esc(message.text),
+        sent = await context.bot.copy_message(
+            chat_id=group_id, from_chat_id=message.chat_id, message_id=message.message_id,
             reply_parameters=ReplyParameters(message_id=info['user_msg_id']),
             reply_markup=ban_keyboard(info['user_id']),
         )
         remember_group_message(sent.message_id, info['user_id'])
         try:
-            await context.bot.send_message(info['user_id'], '👤 پاسخ مدیریت:\n\n' + esc(message.text))
+            await context.bot.copy_message(
+                chat_id=info['user_id'], from_chat_id=message.chat_id,
+                message_id=message.message_id,
+            )
             await message.reply_text('✅ پیام شما ارسال شد و خصوصی هم برای کاربر رفت.')
         except Exception as exc:
             logger.warning('ارسال خصوصی پاسخ به کاربر ناموفق بود: %s', exc)
@@ -238,41 +240,36 @@ async def admin_group_reply(update, context):
 
 
 async def admin_reply_in_group(update, context):
-    """ریپلای ادمین روی پیام کاربر در گروه پیام → ارسال خصوصی همان متن به کاربر"""
+    """ریپلای ادمین روی پیام کاربر در گروه پیام → کپی همان پیام، خصوصی برای کاربر"""
     message = update.message
     target = message.reply_to_message
     info = GROUP_MSG_MAP.get(target.message_id)
-    user_msg_id = None
     if info:
         user_id = info['user_id']
         user_msg_id = info.get('user_msg_id')
-        text = '👤 پاسخ مدیریت:\n\n' + esc(message.text)
     else:
         author = target.from_user
         if not author or author.is_bot or author.id == message.from_user.id:
             return
         user_id = author.id
-        text = '👤 پاسخ مدیریت:\n'
-        if target.text:
-            quoted = target.text if len(target.text) <= 300 else target.text[:300] + '…'
-            text += f'«{esc(quoted)}»\n\n'
-        text += esc(message.text)
-    reply_to = None
-    if user_msg_id:
-        try:
-            hint = await context.bot.send_message(
-                user_id, 'پاسخ پشتیبانی 👇',
-                reply_parameters=ReplyParameters(message_id=user_msg_id),
-            )
-            reply_to = hint.message_id
-        except Exception as exc:
-            logger.warning('ارسال پیام راهنما به کاربر ناموفق بود: %s', exc)
+        user_msg_id = None
     try:
-        if reply_to:
-            await context.bot.send_message(
-                user_id, text, reply_parameters=ReplyParameters(message_id=reply_to))
+        if user_msg_id:
+            try:
+                await context.bot.copy_message(
+                    chat_id=user_id, from_chat_id=message.chat_id,
+                    message_id=message.message_id,
+                    reply_parameters=ReplyParameters(message_id=user_msg_id),
+                )
+            except Exception as exc:
+                logger.warning('ارسال پاسخ به‌صورت ریپلای ناموفق بود: %s', exc)
+                await context.bot.copy_message(
+                    chat_id=user_id, from_chat_id=message.chat_id,
+                    message_id=message.message_id)
         else:
-            await context.bot.send_message(user_id, text)
+            await context.bot.copy_message(
+                chat_id=user_id, from_chat_id=message.chat_id,
+                message_id=message.message_id)
         await message.reply_text('✅ پاسخ برای کاربر خصوصی ارسال شد.')
     except Exception as exc:
         logger.warning('ارسال پاسخ ادمین به کاربر ناموفق بود: %s', exc)
