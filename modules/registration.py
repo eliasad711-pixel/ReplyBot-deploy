@@ -4,6 +4,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import Application, CallbackQueryHandler, MessageHandler, filters
 
 from data.storage import (
+    button_text,
     enabled_courses,
     get_course,
     load_state_dict,
@@ -15,11 +16,11 @@ from data.storage import (
     state,
 )
 from handlers.utils import (
-    KEYBOARD_TEXTS,
     ban_keyboard,
     esc,
     format_registration,
     is_banned,
+    is_keyboard_text,
     now_str,
     send_to_admins,
     user_limiter,
@@ -94,10 +95,11 @@ def _intro_screen(session):
         lines.append(f'🎓 دوره: {esc(title)}')
     lines.append('——————————')
     lines.append(f'تعداد سؤال‌ها: {len(questions)}')
-    lines.append('برای شروع فرم ثبت‌نام، دکمهٔ «ادامه ثبت‌نام» را بزنید.')
+    lines.append(f'برای شروع فرم ثبت‌نام، دکمهٔ «{esc(button_text("continue"))}» را بزنید.')
     rows = InlineKeyboardMarkup([
-        [InlineKeyboardButton('✅ ادامه ثبت‌نام', callback_data='reg:go')],
-        [InlineKeyboardButton('❌ لغو', callback_data='reg:cancel')],
+        [InlineKeyboardButton(button_text('continue'), callback_data='reg:go'),
+         InlineKeyboardButton(button_text('course_info'), callback_data='reg:sinfo')],
+        [InlineKeyboardButton(button_text('cancel'), callback_data='reg:cancel')],
     ])
     return '\n'.join(lines), rows
 
@@ -126,13 +128,13 @@ def _question_screen(session):
             rows.append([InlineKeyboardButton(f'🔘 {esc(option)}', callback_data=f'reg:ans:{index}:{oi}')])
         nav = []
         if index > 0:
-            nav.append(InlineKeyboardButton('⬅️ قبلی', callback_data='reg:prev'))
+            nav.append(InlineKeyboardButton(button_text('prev'), callback_data='reg:prev'))
         if index < total - 1:
-            nav.append(InlineKeyboardButton('بعدی ➡️', callback_data='reg:next'))
+            nav.append(InlineKeyboardButton(button_text('next'), callback_data='reg:next'))
         if nav:
             rows.append(nav)
-        rows.append([InlineKeyboardButton('📝 خلاصه و ثبت نهایی', callback_data='reg:sum')])
-        rows.append([InlineKeyboardButton('❌ لغو', callback_data='reg:cancel')])
+        rows.append([InlineKeyboardButton(button_text('summary'), callback_data='reg:sum')])
+        rows.append([InlineKeyboardButton(button_text('cancel'), callback_data='reg:cancel')])
         return text, InlineKeyboardMarkup(rows)
     text = (
         f'{head}\n'
@@ -149,13 +151,13 @@ def _question_screen(session):
     rows = []
     nav = []
     if index > 0:
-        nav.append(InlineKeyboardButton('⬅️ قبلی', callback_data='reg:prev'))
+        nav.append(InlineKeyboardButton(button_text('prev'), callback_data='reg:prev'))
     if index < total - 1:
-        nav.append(InlineKeyboardButton('بعدی ➡️', callback_data='reg:next'))
+        nav.append(InlineKeyboardButton(button_text('next'), callback_data='reg:next'))
     if nav:
         rows.append(nav)
-    rows.append([InlineKeyboardButton('📝 خلاصه و ثبت نهایی', callback_data='reg:sum')])
-    rows.append([InlineKeyboardButton('❌ لغو', callback_data='reg:cancel')])
+    rows.append([InlineKeyboardButton(button_text('summary'), callback_data='reg:sum')])
+    rows.append([InlineKeyboardButton(button_text('cancel'), callback_data='reg:cancel')])
     return text, InlineKeyboardMarkup(rows)
 
 
@@ -173,9 +175,9 @@ def _summary_screen(session):
     lines.append('——————————')
     lines.append('پس از تأیید، ثبت‌نام شما نهایی و به کانال ثبت‌نام ارسال می‌شود.')
     rows = InlineKeyboardMarkup([
-        [InlineKeyboardButton('✅ تأیید و ثبت نهایی', callback_data='reg:ok'),
-         InlineKeyboardButton('✏️ ویرایش پاسخ‌ها', callback_data='reg:edit')],
-        [InlineKeyboardButton('❌ لغو', callback_data='reg:cancel')],
+        [InlineKeyboardButton(button_text('confirm'), callback_data='reg:ok'),
+         InlineKeyboardButton(button_text('edit_answers'), callback_data='reg:edit')],
+        [InlineKeyboardButton(button_text('cancel'), callback_data='reg:cancel')],
     ])
     return '\n'.join(lines), rows
 
@@ -223,23 +225,29 @@ def _course_choice_screen(course):
     title = esc(course.get('title', 'دوره'))
     text = f'🎓 {title}\n——————————\nیکی از گزینه‌های زیر را انتخاب کنید:'
     rows = InlineKeyboardMarkup([
-        [InlineKeyboardButton('📝 ثبت‌نام', callback_data=f'reg:register:{course_id}')],
-        [InlineKeyboardButton('ℹ️ اطلاعات دوره', callback_data=f'reg:info:{course_id}')],
-        [InlineKeyboardButton('🔙 فهرست دوره‌ها', callback_data='reg:list')],
+        [InlineKeyboardButton(button_text('register'), callback_data=f'reg:register:{course_id}')],
+        [InlineKeyboardButton(button_text('course_info'), callback_data=f'reg:info:{course_id}')],
+        [InlineKeyboardButton(button_text('course_list'), callback_data='reg:list')],
     ])
     return text, rows
 
 
-def _course_info_screen(course):
+def _course_info_screen(course, from_session=False):
     title = esc(course.get('title', 'دوره'))
     info = (course.get('info_text') or '').strip()
     text = f'ℹ️ اطلاعات دوره «{title}»\n——————————\n'
     text += esc(info) if info else 'اطلاعاتی برای این دوره ثبت نشده است.'
     course_id = course.get('id')
+    if from_session:
+        back_label = button_text('back_to_form')
+        back_data = 'reg:back'
+    else:
+        back_label = button_text('back_to_course')
+        back_data = f'reg:course:{course_id}'
     rows = InlineKeyboardMarkup([
-        [InlineKeyboardButton('📝 ثبت‌نام در این دوره', callback_data=f'reg:register:{course_id}')],
-        [InlineKeyboardButton('🔙 بازگشت به دوره', callback_data=f'reg:course:{course_id}')],
-        [InlineKeyboardButton('📚 فهرست دوره‌ها', callback_data='reg:list')],
+        [InlineKeyboardButton(button_text('register_course'), callback_data=f'reg:register:{course_id}')],
+        [InlineKeyboardButton(back_label, callback_data=back_data)],
+        [InlineKeyboardButton(button_text('course_list_full'), callback_data='reg:list')],
     ])
     return text, rows
 
@@ -397,6 +405,20 @@ async def reg_callback(update: Update, context):
         await query.answer()
         return
 
+    if data == 'reg:sinfo':
+        session = SESSIONS.get(user_id)
+        if not session:
+            await query.answer('جلسه ثبت‌نامی فعال نیست؛ از دکمهٔ ثبت‌نام شروع کنید.', show_alert=True)
+            return
+        course = get_course(session.get('course_id'))
+        if not course or not course.get('enabled', True):
+            await query.answer('⚠️ این دوره دیگر فعال نیست.', show_alert=True)
+            return
+        text, rows = _course_info_screen(course, from_session=True)
+        await query.edit_message_text(text, reply_markup=rows)
+        await query.answer()
+        return
+
     if data.startswith('reg:register:'):
         if not settings.data.get('register_button_enabled', True):
             await query.answer('⚠️ ثبت‌نام غیرفعال است.', show_alert=True)
@@ -434,17 +456,23 @@ async def reg_callback(update: Update, context):
         await query.answer('این دوره حذف شده است؛ دوباره ثبت‌نام را شروع کنید.', show_alert=True)
         return
 
+    if data == 'reg:back':
+        session['ts'] = time.time()
+        await _show_screen(context.bot, user_id, session)
+        await query.answer()
+        return
+
     if data == 'reg:go':
         if session['stage'] == 'intro':
-            session['stage'] = 'q'
-            session['index'] = 0
+            session['stage'] = 'q'; session['index'] = 0
         session['ts'] = time.time()
         await _show_screen(context.bot, user_id, session)
         await query.answer()
         return
 
     if session['stage'] == 'intro' and data != 'reg:cancel':
-        await query.answer('اول دکمهٔ «ادامه ثبت‌نام» را بزنید.', show_alert=True)
+        await query.answer(
+            f'اول دکمهٔ «{button_text("continue")}» را بزنید.', show_alert=True)
         return
 
     if data.startswith('reg:ans:'):
@@ -475,8 +503,7 @@ async def reg_callback(update: Update, context):
 
     if data == 'reg:prev':
         if session['stage'] == 'sum':
-            session['stage'] = 'q'
-            session['index'] = max(0, total - 1)
+            session['stage'] = 'q'; session['index'] = max(0, total - 1)
         else:
             session['index'] = max(0, session['index'] - 1)
         await _show_screen(context.bot, user_id, session)
@@ -499,8 +526,7 @@ async def reg_callback(update: Update, context):
         await _show_screen(context.bot, user_id, session)
         await query.answer()
     elif data == 'reg:edit':
-        session['stage'] = 'q'
-        session['index'] = 0
+        session['stage'] = 'q'; session['index'] = 0
         await _show_screen(context.bot, user_id, session)
         await query.answer()
     elif data == 'reg:ok':
@@ -509,8 +535,7 @@ async def reg_callback(update: Update, context):
             return
         await _finalize(query, context, session)
     elif data == 'reg:cancel':
-        SESSIONS.pop(user_id, None)
-        _save_sessions()
+        SESSIONS.pop(user_id, None); _save_sessions()
         await query.answer('ثبت‌نام لغو شد.', show_alert=True)
         try:
             await query.edit_message_text('❌ ثبت‌نام لغو شد. برای شروع دوباره، دکمهٔ ثبت‌نام را بزنید.')
@@ -524,7 +549,7 @@ class _RegTextFilter(filters.MessageFilter):
     def filter(self, message):
         if not message.text or message.text.startswith('/'):
             return False
-        if message.text in KEYBOARD_TEXTS:
+        if is_keyboard_text(message.text):
             return False
         session = SESSIONS.get(message.from_user.id)
         return bool(session and session['stage'] in ('q', 'intro'))
@@ -545,7 +570,8 @@ async def reg_text_handler(update, context):
     if not session:
         return
     if session['stage'] == 'intro':
-        await message.reply_text('برای شروع فرم ثبت‌نام، دکمهٔ «ادامه ثبت‌نام» را در پیام قبلی بزنید.')
+        await message.reply_text(
+            f'برای شروع فرم ثبت‌نام، دکمهٔ «{esc(button_text("continue"))}» را در پیام قبلی بزنید.')
         return
     if session['stage'] != 'q':
         return

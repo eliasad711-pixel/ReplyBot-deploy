@@ -3,8 +3,8 @@ import time
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application, CallbackQueryHandler, MessageHandler, filters
 
-from data.storage import settings
-from handlers.utils import KEYBOARD_TEXTS, ban_keyboard, esc, is_banned, user_limiter
+from data.storage import button_text, settings
+from handlers.utils import is_keyboard_text, ban_keyboard, esc, is_banned, user_limiter
 from modules.group_reply import remember_group_message
 from logs.logger_config import logger
 
@@ -12,7 +12,10 @@ PENDING_TTL = 10 * 60
 
 PENDING = {}
 
-CANCEL_ROWS = InlineKeyboardMarkup([[InlineKeyboardButton('🔙 لغو', callback_data='msg:cancel')]])
+def cancel_rows():
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton(button_text('msg_cancel'), callback_data='msg:cancel')],
+    ])
 
 
 def cleanup_expired():
@@ -43,7 +46,7 @@ async def msg_start(update, context):
             user_id,
             '💬 لطفاً پیام خود را (متن، عکس، فایل...) در همین چت ارسال کنید.\n'
             'پیام شما ناشناس در گروه پیام نمایش داده می‌شود.',
-            reply_markup=CANCEL_ROWS,
+            reply_markup=cancel_rows(),
         )
         await query.answer('📖 به پیام خصوصی مراجعه کنید.', show_alert=True)
     except Exception:
@@ -55,7 +58,7 @@ class _PendingTextFilter(filters.MessageFilter):
     def filter(self, message):
         if message.text and message.text.startswith('/'):
             return False
-        if message.text and message.text in KEYBOARD_TEXTS:
+        if message.text and is_keyboard_text(message.text):
             return False
         return message.from_user is not None and message.from_user.id in PENDING
 
@@ -79,7 +82,7 @@ async def start_message_private(update, context):
     await message.reply_text(
         '💬 لطفاً پیام خود را (متن، عکس، فایل...) در همین چت ارسال کنید.\n'
         'پیام شما ناشناس در گروه پیام نمایش داده می‌شود.',
-        reply_markup=CANCEL_ROWS,
+        reply_markup=cancel_rows(),
     )
 
 
@@ -95,7 +98,7 @@ async def msg_text_handler(update, context):
         return
     PENDING.pop(user.id, None)
     group_id = settings.data.get('message_group_id')
-    if not group_id:
+    if group_id == None:
         await message.reply_text('⚠️ گروه پیام هنوز تنظیم نشده است؛ بعداً دوباره تلاش کنید.')
         return
     try:

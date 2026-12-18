@@ -3,6 +3,32 @@ import os
 
 DATA_DIR = os.path.dirname(os.path.abspath(__file__))
 
+DEFAULT_BUTTON_TEXTS = {
+    'continue': '✅ ادامه ثبت‌نام',
+    'course_info': 'ℹ️ اطلاعات دوره',
+    'cancel': '❌ لغو',
+    'prev': '⬅️ قبلی',
+    'next': 'بعدی ➡️',
+    'summary': '📝 خلاصه و ثبت نهایی',
+    'confirm': '✅ تأیید و ثبت نهایی',
+    'edit_answers': '✏️ ویرایش پاسخ‌ها',
+    'register': '📝 ثبت‌نام',
+    'register_course': '📝 ثبت‌نام در این دوره',
+    'back_to_course': '🔙 بازگشت به دوره',
+    'back_to_form': '🔙 بازگشت به فرم',
+    'course_list': '🔙 فهرست دوره‌ها',
+    'course_list_full': '📚 فهرست دوره‌ها',
+    'announce_register': '📝 ثبت‌نام',
+    'announce_message': '💬 پیام ناشناس',
+    'ban_user': '🚫 مسدود کردن کاربر',
+    'unban_user': '♻️ رفع مسدودی',
+    'msg_cancel': '🔙 لغو',
+    'key_register': '📝 ثبت‌نام',
+    'key_message': '💬 پیام ناشناس',
+    'key_help': 'ℹ️ راهنما',
+    'key_admin_panel': '🛠 پنل مدیریت',
+}
+
 DEFAULT_SETTINGS = {
     'message_group_id': None,
     'registration_channel_id': None,
@@ -12,6 +38,7 @@ DEFAULT_SETTINGS = {
     'message_button_enabled': True,
     'register_button_enabled': True,
     'banned_users': [],
+    'button_texts': {},
 }
 
 LEGACY_KEYS = {'group_id': 'message_group_id'}
@@ -63,7 +90,7 @@ class JsonStore:
         try:
             with open(self.path, 'r', encoding='utf-8') as fh:
                 return self._migrate(json.load(fh))
-        except (OSError, ValueError):
+        except Exception:
             return self._defaults_copy()
 
     def save(self):
@@ -73,8 +100,21 @@ class JsonStore:
 settings = JsonStore('settings.json', DEFAULT_SETTINGS)
 
 
+def button_text(key):
+    texts = settings.data.get('button_texts')
+    if isinstance(texts, dict):
+        custom = texts.get(key)
+        if isinstance(custom, str) and custom.strip():
+            return custom.strip()
+    return DEFAULT_BUTTON_TEXTS.get(key, key)
+
+
 def get_course(course_id):
-    for course in settings.data.get('courses', []):
+    courses = settings.data.get('courses', [])
+    for course in courses:
+        if str(course.get('id')) == str(course_id):
+            return course
+    for course in reversed(courses):
         if str(course.get('id')) == str(course_id):
             return course
     return None
@@ -94,14 +134,12 @@ def add_course(title):
 
 
 def q_text(question):
-    """متن یک سؤال؛ سؤال یا رشتهٔ ساده است یا دیکشنری با گزینه‌ها"""
     if isinstance(question, dict):
         return question.get('text', '')
     return question
 
 
 def q_options(question):
-    """گزینه‌های سؤال؛ اگر گزینه‌دار نباشد None"""
     if isinstance(question, dict):
         return question.get('options', [])
     return None
@@ -119,7 +157,6 @@ state = JsonStore('state.json', STATE_DEFAULTS)
 
 
 def load_state_dict(key):
-    """خواندن نگاشت ذخیره‌شده با کلیدهای عددی (شناسهٔ کاربر یا پیام)"""
     raw = state.data.get(key) or {}
     result = {}
     if not isinstance(raw, dict):

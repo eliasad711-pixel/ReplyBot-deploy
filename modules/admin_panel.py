@@ -4,10 +4,19 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ChatMemberStatus, ChatType
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, MessageHandler, filters
 
-from data.storage import add_course, enabled_courses, get_course, q_options, q_text, settings
+from data.storage import (
+    DEFAULT_BUTTON_TEXTS,
+    add_course,
+    button_text,
+    enabled_courses,
+    get_course,
+    q_options,
+    q_text,
+    settings,
+)
 from handlers.config import ADMIN_IDS, is_admin
 from handlers.utils import ban_keyboard, esc, format_registration, set_banned, toggle_banned
-from handlers.utils import KEYBOARD_TEXTS
+from handlers.utils import is_keyboard_text
 from logs.logger_config import logger
 from modules import group_reply, registration
 
@@ -16,6 +25,32 @@ PENDING_TTL = 5 * 60
 PENDING = {}
 
 CANCEL_ROWS = InlineKeyboardMarkup([[InlineKeyboardButton('🔙 لغو', callback_data='adm:cancel')]])
+
+BUTTON_FIELDS = (
+    ('continue', 'ادامه ثبت‌نام'),
+    ('course_info', 'اطلاعات دوره'),
+    ('cancel', 'لغو'),
+    ('prev', 'قبلی'),
+    ('next', 'بعدی'),
+    ('summary', 'خلاصه و ثبت نهایی'),
+    ('confirm', 'تأیید و ثبت نهایی'),
+    ('edit_answers', 'ویرایش پاسخ‌ها'),
+    ('register', 'ثبت‌نام (انتخاب دوره)'),
+    ('register_course', 'ثبت‌نام در این دوره'),
+    ('back_to_course', 'بازگشت به دوره'),
+    ('back_to_form', 'بازگشت به فرم'),
+    ('course_list', 'فهرست دوره‌ها'),
+    ('course_list_full', 'فهرست دوره‌ها (اطلاعات دوره)'),
+    ('announce_register', 'ثبت‌نام در اطلاعیه'),
+    ('announce_message', 'پیام در اطلاعیه'),
+    ('ban_user', 'مسدود کردن کاربر'),
+    ('unban_user', 'رفع مسدودی کاربر'),
+    ('msg_cancel', 'لغو در پیام ناشناس'),
+    ('key_register', 'دکمهٔ ثبت‌نام (کیبورد)'),
+    ('key_message', 'دکمهٔ پیام ناشناس (کیبورد)'),
+    ('key_help', 'دکمهٔ راهنما (کیبورد)'),
+    ('key_admin_panel', 'دکمهٔ پنل مدیریت (کیبورد)'),
+)
 
 ADMIN_STATUSES = {
     ChatMemberStatus.OWNER,
@@ -46,8 +81,14 @@ def _chat_label(chat_id):
 def _menu_text():
     announce = settings.data.get('announce') or {}
     announce_course = get_course(announce.get('course_id'))
-    courses = settings.data.get('courses', [])
-    enabled_count = len([c for c in courses if c.get('enabled', True)])
+    courses = list(settings.data.get('courses', []))
+    enabled_count = 0
+    for c in courses:
+        if c.get('enabled', True):
+            enabled_count = enabled_count + 1
+    for c in courses:
+        if not c.get('enabled', True):
+            pass
     return (
         '🛠 پنل مدیریت\n'
         '——————————\n'
@@ -80,12 +121,30 @@ def _menu_rows():
             ),
         ],
         [InlineKeyboardButton('🚫 کاربران مسدود', callback_data='adm:ban')],
+        [InlineKeyboardButton('🔤 متن دکمه‌ها', callback_data='adm:btns')],
         [InlineKeyboardButton('🔄 به‌روزرسانی', callback_data='adm:menu')],
     ])
 
 
 async def send_menu(update, context):
     await context.bot.send_message(update.effective_chat.id, _menu_text(), reply_markup=_menu_rows())
+
+
+def _button_texts_text():
+    lines = ['🔤 متن دکمه‌ها', '——————————']
+    for key, label in BUTTON_FIELDS:
+        lines.append(f'• {label}: {esc(button_text(key))}')
+    lines.append('——————————')
+    lines.append('روی هر دکمه بزنید و متن جدید را بفرستید. برای برگشت به پیش‌فرض، «پیش‌فرض» را بفرستید.')
+    return '\n'.join(lines)
+
+
+def _button_texts_rows():
+    rows = []
+    for key, label in BUTTON_FIELDS:
+        rows.append([InlineKeyboardButton(f'✏️ {label}', callback_data=f'adm:btn:{key}')])
+    rows.append([InlineKeyboardButton('🔙 منوی اصلی', callback_data='adm:menu')])
+    return InlineKeyboardMarkup(rows)
 
 
 def _courses_text():
@@ -150,13 +209,15 @@ def _questions_text(course):
         return (f"❓ سؤال‌های «{esc(course.get('title', 'دوره'))}»\n——————————\n"
                 'هیچ سؤالی تعریف نشده است. با «افزودن سؤال» اولین سؤال را بسازید.')
     lines = [f"❓ سؤال‌های «{esc(course.get('title', 'دوره'))}»", '——————————']
-    for i, q in enumerate(questions, 1):
+    n = 0
+    for q in questions:
+        n = n + 1
         opts = q_options(q)
         if opts is not None:
-            lines.append(f'{i}. {esc(q_text(q))}')
+            lines.append(f'{n}. {esc(q_text(q))}')
             lines.append(f'   🔘 گزینه‌ها: {esc(" | ".join(opts))}')
         else:
-            lines.append(f'{i}. {esc(q_text(q))}')
+            lines.append(f'{n}. {esc(q_text(q))}')
     lines.append('——————————')
     lines.append('روی هر سؤال بزنید تا ویرایش/ترتیب/حذف شود.')
     return '\n'.join(lines)
@@ -167,9 +228,11 @@ def _questions_rows(course):
         return InlineKeyboardMarkup([[InlineKeyboardButton('🔙 منوی اصلی', callback_data='adm:menu')]])
     cid = course.get('id')
     rows = []
-    for i, q in enumerate(course.get('questions', [])):
+    i = 0
+    for q in course.get('questions', []):
         label = q_text(q) if len(q_text(q)) <= 24 else q_text(q)[:24] + '…'
         rows.append([InlineKeyboardButton(f'{i + 1}. {label}', callback_data=f'adm:q:v:{cid}:{i}')])
+        i = i + 1
     rows.append([InlineKeyboardButton('➕ افزودن سؤال', callback_data=f'adm:q:add:{cid}')])
     rows.append([InlineKeyboardButton('🔙 دوره', callback_data=f'adm:c:v:{cid}')])
     return InlineKeyboardMarkup(rows)
@@ -203,7 +266,6 @@ def _question_view(course, i):
 
 
 def _parse_question_input(text, current):
-    """ورودی ادمین را به سؤال تبدیل میکند؛ با جداکننده | یا خط جدید گزینه‌دار میشود"""
     current_opts = q_options(current)
     current_text = q_text(current) if current_opts is not None else current
     if '\n' in text or '|' in text:
@@ -326,6 +388,28 @@ async def admin_callback(update: Update, context):
 
     if data == 'adm:c':
         await query.edit_message_text(_courses_text(), reply_markup=_courses_rows())
+        await query.answer()
+        return
+
+    if data == 'adm:btns':
+        await query.edit_message_text(_button_texts_text(), reply_markup=_button_texts_rows())
+        await query.answer()
+        return
+
+    if data.startswith('adm:btn:'):
+        key = data[len('adm:btn:'):]
+        if key not in DEFAULT_BUTTON_TEXTS:
+            await query.answer('این دکمه پیدا نشد.', show_alert=True)
+            return
+        label = dict(BUTTON_FIELDS).get(key, key)
+        PENDING[chat_id] = {'action': 'btn_text', 'key': key, 'ts': time.time()}
+        await context.bot.send_message(
+            chat_id,
+            f'✏️ متن جدید دکمهٔ «{esc(label)}» را بفرستید.\n'
+            f'متن فعلی: {esc(button_text(key))}\n\n'
+            'برای برگشت به متن پیش‌فرض، «پیش‌فرض» را بفرستید.',
+            reply_markup=CANCEL_ROWS,
+        )
         await query.answer()
         return
 
@@ -719,7 +803,7 @@ class _AdminPendingFilter(filters.MessageFilter):
     def filter(self, message):
         if not message.text or message.text.startswith('/'):
             return False
-        if message.text in KEYBOARD_TEXTS:
+        if is_keyboard_text(message.text):
             return False
         return message.from_user is not None and is_admin(message.from_user.id) and message.from_user.id in PENDING
 
@@ -765,6 +849,36 @@ async def admin_text_handler(update, context):
         label = {'set_msg': 'گروه پیام', 'set_reg': 'کانال ثبت‌نام', 'set_ann': 'کانال اطلاعیه'}[action]
         await context.bot.send_message(admin_id, f'✅ {label} ثبت شد.')
         await context.bot.send_message(admin_id, _menu_text(), reply_markup=_menu_rows())
+        return
+
+    if action == 'btn_text':
+        key = pending.get('key')
+        PENDING.pop(admin_id, None)
+        if key not in DEFAULT_BUTTON_TEXTS:
+            await context.bot.send_message(admin_id, '⚠️ این دکمه دیگر وجود ندارد.')
+            return
+        if text == 'پیش‌فرض':
+            texts = settings.data.get('button_texts')
+            if isinstance(texts, dict):
+                texts.pop(key, None)
+        else:
+            if len(text) > 64:
+                PENDING[admin_id] = pending
+                await context.bot.send_message(
+                    admin_id,
+                    '⚠️ متن دکمه حداکثر ۶۴ نویسه باشد؛ دوباره بفرستید.',
+                    reply_markup=CANCEL_ROWS,
+                )
+                return
+            texts = settings.data.get('button_texts')
+            if not isinstance(texts, dict):
+                texts = {}
+                settings.data['button_texts'] = texts
+            texts[key] = text
+        settings.save()
+        await context.bot.send_message(admin_id, '✅ متن دکمه به‌روز شد.')
+        await context.bot.send_message(
+            admin_id, _button_texts_text(), reply_markup=_button_texts_rows())
         return
 
     if action == 'c_add':

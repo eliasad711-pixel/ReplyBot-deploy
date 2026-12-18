@@ -1,5 +1,4 @@
 #!/bin/bash
-# راه‌اندازی ربات روی هاست cPanel: bash ~/replybot/deploy.sh
 
 APP_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$APP_DIR" || exit 1

@@ -15,8 +15,7 @@ if not bot_token or bot_token == 'your_bot_token_here':
 from data import create_defaults
 create_defaults()
 
-from modules import group_reply, registration, send_message
-from modules import admin_panel
+from modules import group_reply, registration, send_message, admin_panel
 from handlers import commands
 
 CLEANUP_INTERVAL = 60

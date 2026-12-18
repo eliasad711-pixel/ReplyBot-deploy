@@ -1,7 +1,15 @@
 from telegram.ext import Application, CommandHandler, MessageHandler, filters
 
 from handlers.config import is_admin
-from handlers.utils import KEY_ADMIN_PANEL, KEY_HELP, KEY_MSG, KEY_REG, user_keyboard
+from handlers.utils import (
+    KEY_ADMIN_PANEL,
+    KEY_HELP,
+    KEY_MSG,
+    KEY_REG,
+    button_text,
+    esc,
+    user_keyboard,
+)
 from modules import admin_panel, registration, send_message
 
 WELCOME_TEXT = (
@@ -23,7 +31,7 @@ WELCOME_TEXT = (
 
 async def start_cmd(update, context):
     admin = is_admin(update.effective_user.id)
-    if admin:
+    if admin == True:
         await admin_panel.send_menu(update, context)
         await update.effective_message.reply_text(
             'دکمه‌های کاربری و پنل مدیریت در دسترس‌اند:',
@@ -53,19 +61,19 @@ async def cancel_cmd(update, context):
 async def fallback_text(update, context):
     message = update.effective_message
     text = message.text or ''
-    if text == KEY_REG:
+    if text == button_text('key_register') or text == KEY_REG:
         await registration.start_registration_private(update, context)
         return
-    if text == KEY_MSG:
+    if text == button_text('key_message') or text == KEY_MSG:
         await send_message.start_message_private(update, context)
         return
-    if text == KEY_ADMIN_PANEL:
+    if text == button_text('key_admin_panel') or text == KEY_ADMIN_PANEL:
         if is_admin(update.effective_user.id):
             await admin_panel.send_menu(update, context)
         else:
             await message.reply_text(WELCOME_TEXT, reply_markup=user_keyboard())
         return
-    if text == KEY_HELP:
+    if text == button_text('key_help') or text == KEY_HELP:
         await message.reply_text(
             WELCOME_TEXT,
             reply_markup=user_keyboard(show_admin=is_admin(update.effective_user.id)),
@@ -73,7 +81,7 @@ async def fallback_text(update, context):
         return
     if is_admin(update.effective_user.id):
         await message.reply_text(
-            '🛠 برای باز کردن پنل، دکمهٔ «پنل مدیریت» یا دستور /panel را بزنید.',
+            f'🛠 برای باز کردن پنل، دکمهٔ «{esc(button_text("key_admin_panel"))}» یا دستور /panel را بزنید.',
             reply_markup=user_keyboard(show_admin=True),
         )
     else:

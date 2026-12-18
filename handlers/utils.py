@@ -1,11 +1,11 @@
 import html
 import time
-from collections import defaultdict, deque
+from collections import defaultdict
 from datetime import datetime
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup
 
-from data.storage import q_text, settings
+from data.storage import button_text, q_text, settings
 
 KEY_REG = '📝 ثبت‌نام'
 KEY_MSG = '💬 پیام ناشناس'
@@ -14,13 +14,25 @@ KEY_ADMIN_PANEL = '🛠 پنل مدیریت'
 KEYBOARD_TEXTS = (KEY_REG, KEY_MSG, KEY_HELP, KEY_ADMIN_PANEL)
 
 
+def keyboard_texts():
+    return (
+        button_text('key_register'),
+        button_text('key_message'),
+        button_text('key_help'),
+        button_text('key_admin_panel'),
+    )
+
+
+def is_keyboard_text(text):
+    return text in keyboard_texts() or text in KEYBOARD_TEXTS
+
+
 def user_keyboard(show_admin=False):
-    rows = [
-        [KeyboardButton(KEY_REG), KeyboardButton(KEY_MSG)],
-        [KeyboardButton(KEY_HELP)],
-    ]
-    if show_admin:
-        rows.append([KeyboardButton(KEY_ADMIN_PANEL)])
+    rows = []
+    rows.append([KeyboardButton(button_text('key_register')), KeyboardButton(button_text('key_message'))])
+    rows.append([KeyboardButton(button_text('key_help'))])
+    if show_admin == True:
+        rows.append([KeyboardButton(button_text('key_admin_panel'))])
     return ReplyKeyboardMarkup(rows, resize_keyboard=True)
 
 
@@ -36,13 +48,13 @@ class RateLimiter:
     def __init__(self, max_events, per_seconds):
         self.max_events = max_events
         self.per_seconds = per_seconds
-        self._hits = defaultdict(deque)
+        self._hits = defaultdict(list)
 
     def check(self, user_id):
         now = time.monotonic()
         hits = self._hits[user_id]
         while hits and now - hits[0] > self.per_seconds:
-            hits.popleft()
+            hits.pop(0)
         if len(hits) >= self.max_events:
             return False
         hits.append(now)
@@ -71,7 +83,7 @@ def toggle_banned(user_id):
 
 
 def ban_keyboard(user_id):
-    label = '♻️ رفع مسدودی' if is_banned(user_id) else '🚫 مسدود کردن کاربر'
+    label = button_text('unban_user') if is_banned(user_id) else button_text('ban_user')
     return InlineKeyboardMarkup([[InlineKeyboardButton(label, callback_data=f'ban:{user_id}')]])
 
 
@@ -86,7 +98,7 @@ async def send_to_admins(bot, text, reply_markup=None):
     from handlers.config import ADMIN_IDS
 
     sent = []
-    for admin_id in sorted(ADMIN_IDS):
+    for admin_id in sorted(list(ADMIN_IDS)):
         try:
             msg = await bot.send_message(admin_id, text, reply_markup=reply_markup)
             sent.append((admin_id, msg.message_id))
@@ -96,17 +108,18 @@ async def send_to_admins(bot, text, reply_markup=None):
 
 
 def format_registration(record):
-    lines = ['📋 اطلاعات ثبت‌نام', f'👤 نام: {esc(record.get("first_name", ""))}']
+    text = '📋 اطلاعات ثبت‌نام\n'
+    text += f'👤 نام: {esc(record.get("first_name", ""))}\n'
     if record.get('username'):
-        lines.append(f'🔗 آیدی: @{esc(record["username"])}')
+        text += f'🔗 آیدی: @{esc(record["username"])}\n'
     if record.get('course'):
-        lines.append(f'🎓 دوره: {esc(record["course"])}')
-    lines.append(f'🆔 شناسه: <code>{record.get("user_id", "")}</code>')
-    lines.append(f'🗓 زمان: {esc(record.get("submitted_at", ""))}')
-    lines.append('')
+        text += f'🎓 دوره: {esc(record["course"])}\n'
+    text += f'🆔 شناسه: <code>{record.get("user_id", "")}</code>\n'
+    text += f'🗓 زمان: {esc(record.get("submitted_at", ""))}\n'
+    text += '\n'
     questions = record.get('questions', [])
     answers = record.get('answers', [])
     for i, (q, a) in enumerate(zip(questions, answers), 1):
-        lines.append(f'{i}) {esc(q_text(q))}')
-        lines.append(f'   ✍️ {esc(a)}')
-    return '\n'.join(lines)
+        text += f'{i}) {esc(q_text(q))}\n'
+        text += f'   ✍️ {esc(a)}\n'
+    return text.rstrip('\n')

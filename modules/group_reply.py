@@ -3,9 +3,9 @@ import time
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, ReplyParameters
 from telegram.ext import Application, MessageHandler, filters
 
-from data.storage import get_course, load_state_dict, save_state_dict, settings
+from data.storage import button_text, get_course, load_state_dict, save_state_dict, settings
 from handlers.config import is_admin
-from handlers.utils import KEYBOARD_TEXTS, ban_keyboard, esc, is_banned, send_to_admins, user_limiter
+from handlers.utils import is_keyboard_text, ban_keyboard, esc, is_banned, send_to_admins, user_limiter
 from logs.logger_config import logger
 
 BTN_REG = 'reg:start'
@@ -18,10 +18,11 @@ GROUP_TTL = 24 * 60 * 60
 GROUP_LIMIT = 500
 
 ANNOUNCE_TEXT = (
-    'با دکمهٔ «ثبت‌نام» فرم ثبت‌نام خصوصی برای شما ارسال می‌شود.\n'
-    'با دکمهٔ «پیام» هم می‌توانید مستقیم به مدیریت پیام بدهید.\n'
+    'با دکمهٔ «{reg}» فرم ثبت‌نام خصوصی برای شما ارسال می‌شود.\n'
+    'با دکمهٔ «{msg}» هم می‌توانید مستقیم به مدیریت پیام بدهید.\n'
     '(ثبت‌نام از چت خصوصی خود ربات هم امکان‌پذیر است.)'
 )
+
 
 FORWARD_MAP = load_state_dict('forwards')
 
@@ -29,15 +30,19 @@ GROUP_MSG_MAP = load_state_dict('group_msgs')
 
 
 def _announce_text(course_title):
-    return f'📢 {esc(course_title) or "اطلاعیه"}\n——————————\n' + ANNOUNCE_TEXT
+    text = ANNOUNCE_TEXT.format(
+        reg=esc(button_text('announce_register')),
+        msg=esc(button_text('announce_message')),
+    )
+    return f'📢 {esc(course_title) or "اطلاعیه"}\n——————————\n' + text
 
 
 def announce_buttons():
     rows = []
     if settings.data.get('register_button_enabled', True):
-        rows.append([InlineKeyboardButton('📝 ثبت‌نام', callback_data=BTN_REG)])
+        rows.append([InlineKeyboardButton(button_text('announce_register'), callback_data=BTN_REG)])
     if settings.data.get('message_button_enabled', True):
-        rows.append([InlineKeyboardButton('💬 پیام ناشناس', callback_data=BTN_MSG)])
+        rows.append([InlineKeyboardButton(button_text('announce_message'), callback_data=BTN_MSG)])
     return InlineKeyboardMarkup(rows) if rows else None
 
 
@@ -102,7 +107,6 @@ def _prune_forwards():
 
 
 def remember_group_message(msg_id, user_id, user_msg_id=None):
-    """پیام کاربر که ربات در گروه پیام فرستاده؛ برای ریپلای مستقیم ادمین در گروه"""
     now = time.time()
     item = {'user_id': user_id, 'ts': now}
     if user_msg_id:
@@ -145,7 +149,7 @@ group_announce_filter = _GroupAnnounceFilter()
 
 class _AdminReplyFilter(filters.MessageFilter):
     def filter(self, message):
-        if message.text and (message.text.startswith('/') or message.text in KEYBOARD_TEXTS):
+        if message.text and (message.text.startswith('/') or is_keyboard_text(message.text)):
             return False
         if not message.reply_to_message:
             return False
@@ -156,7 +160,6 @@ admin_reply_filter = _AdminReplyFilter()
 
 
 class _AdminGroupReplyFilter(filters.MessageFilter):
-    """ادمینی که در گروه پیام روی پیام یک کاربر ریپلای زده است"""
 
     def filter(self, message):
         if message.text and message.text.startswith('/'):
@@ -223,7 +226,7 @@ async def admin_group_reply(update, context):
     _prune_forwards()
     info = FORWARD_MAP.get(message.reply_to_message.message_id)
     group_id = settings.data.get('message_group_id')
-    if not group_id:
+    if group_id == None:
         await message.reply_text('⚠️ گروه پیام هنوز تنظیم نشده است.')
         return
     if not info:
@@ -251,7 +254,6 @@ async def admin_group_reply(update, context):
 
 
 async def admin_reply_in_group(update, context):
-    """ریپلای ادمین روی پیام کاربر در گروه پیام → کپی همان پیام، خصوصی برای کاربر"""
     message = update.message
     target = message.reply_to_message
     info = GROUP_MSG_MAP.get(target.message_id)

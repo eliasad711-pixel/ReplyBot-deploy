@@ -1,5 +1,4 @@
 #!/bin/bash
-# به‌روزرسانی ربات از مخزن و ری‌استارت آن: bash ~/replybot/update.sh
 
 APP_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$APP_DIR" || exit 1

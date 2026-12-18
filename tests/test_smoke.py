@@ -239,6 +239,61 @@ class PanelTest(unittest.TestCase):
             settings.data.update(saved_settings)
             settings.save()
 
+    def test_button_texts_can_be_edited_from_panel(self):
+        saved_settings = json.loads(json.dumps(settings.data))
+        admin_id = 100000001
+        previous_pending = admin_panel.PENDING.pop(admin_id, None)
+        calls = []
+
+        class _Bot:
+            async def send_message(self, chat_id, text, reply_markup=None):
+                calls.append((chat_id, text, reply_markup))
+                return SimpleNamespace(message_id=1)
+
+        class _Query:
+            def __init__(self, data='adm:btn:continue'):
+                self.data = data
+                self.from_user = SimpleNamespace(id=admin_id)
+
+            async def answer(self, *args, **kwargs):
+                pass
+
+            async def edit_message_text(self, *args, **kwargs):
+                pass
+
+        context = SimpleNamespace(bot=_Bot())
+        try:
+            asyncio.run(admin_panel.admin_callback(
+                SimpleNamespace(callback_query=_Query()), context))
+            self.assertEqual(admin_panel.PENDING[admin_id]['action'], 'btn_text')
+            message = SimpleNamespace(from_user=SimpleNamespace(id=admin_id), text='شروع فرم')
+            asyncio.run(admin_panel.admin_text_handler(
+                SimpleNamespace(message=message), context))
+            self.assertEqual(settings.data['button_texts']['continue'], 'شروع فرم')
+            settings.data['courses'] = [{
+                'id': '1', 'title': 'الف', 'enabled': True, 'questions': ['نام؟'],
+            }]
+            session = registration._new_session('1')
+            _, rows = registration._intro_screen(session)
+            self.assertEqual(rows.inline_keyboard[0][0].text, 'شروع فرم')
+            self.assertEqual(rows.inline_keyboard[0][1].text, 'ℹ️ اطلاعات دوره')
+
+            asyncio.run(admin_panel.admin_callback(
+                SimpleNamespace(callback_query=_Query('adm:btn:key_register')), context))
+            message = SimpleNamespace(from_user=SimpleNamespace(id=admin_id), text='ثبت‌نام فرم')
+            asyncio.run(admin_panel.admin_text_handler(
+                SimpleNamespace(message=message), context))
+            self.assertEqual(settings.data['button_texts']['key_register'], 'ثبت‌نام فرم')
+            labels = [b.text for row in user_keyboard().keyboard for b in row]
+            self.assertIn('ثبت‌نام فرم', labels)
+        finally:
+            admin_panel.PENDING.pop(admin_id, None)
+            if previous_pending is not None:
+                admin_panel.PENDING[admin_id] = previous_pending
+            settings.data.clear()
+            settings.data.update(saved_settings)
+            settings.save()
+
     def test_forwarded_chat_id(self):
         class _Chat:
             id = -1001234567890
@@ -331,6 +386,9 @@ class IntroTest(unittest.TestCase):
         text, rows = registration._intro_screen(session)
         self.assertEqual(rows.inline_keyboard[0][0].text, '✅ ادامه ثبت‌نام')
         self.assertEqual(rows.inline_keyboard[0][0].callback_data, 'reg:go')
+        self.assertEqual(rows.inline_keyboard[0][1].text, 'ℹ️ اطلاعات دوره')
+        self.assertEqual(rows.inline_keyboard[0][1].callback_data, 'reg:sinfo')
+        self.assertEqual(rows.inline_keyboard[1][0].callback_data, 'reg:cancel')
         self.assertIn('الف', text)
 
     def test_course_picker_uses_exact_titles_for_active_courses(self):
@@ -408,6 +466,54 @@ class IntroTest(unittest.TestCase):
         info_text, info_rows = registration._course_info_screen(course)
         self.assertIn('زمان: &lt;۱۰ صبح&gt;', info_text)
         self.assertEqual(info_rows.inline_keyboard[0][0].callback_data, 'reg:register:7')
+
+    def test_course_info_button_in_form_and_back(self):
+        saved_settings = json.loads(json.dumps(settings.data))
+        settings.data['courses'] = [{
+            'id': '9', 'title': 'کارگاه', 'enabled': True,
+            'questions': ['نام؟'], 'info_text': 'متن اطلاعات',
+        }]
+        user_id = 543219999
+        session = {'stage': 'intro', 'course_id': '9', 'index': 0,
+                   'answers': [None], 'msg_id': 5, 'ts': 0}
+        registration.SESSIONS[user_id] = session
+        saved_sessions = registration._save_sessions
+        registration._save_sessions = lambda: None
+        edits = []
+
+        class _Bot:
+            async def send_message(self, chat_id, text, reply_markup=None):
+                return SimpleNamespace(message_id=900)
+
+            async def edit_message_text(self, text, chat_id=None, message_id=None, reply_markup=None):
+                edits.append((text, reply_markup))
+
+        class _Query:
+            def __init__(self, data):
+                self.data = data
+                self.from_user = SimpleNamespace(id=user_id)
+
+            async def answer(self, *args, **kwargs):
+                pass
+
+            async def edit_message_text(self, text, reply_markup=None):
+                edits.append((text, reply_markup))
+
+        context = SimpleNamespace(bot=_Bot())
+        try:
+            asyncio.run(registration.reg_callback(
+                SimpleNamespace(callback_query=_Query('reg:sinfo')), context))
+            self.assertIn('متن اطلاعات', edits[0][0])
+            self.assertEqual(edits[0][1].inline_keyboard[1][0].callback_data, 'reg:back')
+            asyncio.run(registration.reg_callback(
+                SimpleNamespace(callback_query=_Query('reg:back')), context))
+            self.assertEqual(edits[1][1].inline_keyboard[0][0].callback_data, 'reg:go')
+        finally:
+            registration.SESSIONS.pop(user_id, None)
+            registration._save_sessions = saved_sessions
+            settings.data.clear()
+            settings.data.update(saved_settings)
+            settings.save()
 
     def test_option_question_text_in_summary(self):
         settings.data['courses'] = [{'id': '1', 'title': 'د', 'enabled': True,
