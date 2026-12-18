@@ -218,6 +218,32 @@ def _course_picker_rows():
     return InlineKeyboardMarkup(rows) if rows else None
 
 
+def _course_choice_screen(course):
+    course_id = course.get('id')
+    title = esc(course.get('title', 'دوره'))
+    text = f'🎓 {title}\n——————————\nیکی از گزینه‌های زیر را انتخاب کنید:'
+    rows = InlineKeyboardMarkup([
+        [InlineKeyboardButton('📝 ثبت‌نام', callback_data=f'reg:register:{course_id}')],
+        [InlineKeyboardButton('ℹ️ اطلاعات دوره', callback_data=f'reg:info:{course_id}')],
+        [InlineKeyboardButton('🔙 فهرست دوره‌ها', callback_data='reg:list')],
+    ])
+    return text, rows
+
+
+def _course_info_screen(course):
+    title = esc(course.get('title', 'دوره'))
+    info = (course.get('info_text') or '').strip()
+    text = f'ℹ️ اطلاعات دوره «{title}»\n——————————\n'
+    text += esc(info) if info else 'اطلاعاتی برای این دوره ثبت نشده است.'
+    course_id = course.get('id')
+    rows = InlineKeyboardMarkup([
+        [InlineKeyboardButton('📝 ثبت‌نام در این دوره', callback_data=f'reg:register:{course_id}')],
+        [InlineKeyboardButton('🔙 بازگشت به دوره', callback_data=f'reg:course:{course_id}')],
+        [InlineKeyboardButton('📚 فهرست دوره‌ها', callback_data='reg:list')],
+    ])
+    return text, rows
+
+
 async def _begin_session(context, user_id, course_id):
     session = _new_session(course_id)
     SESSIONS[user_id] = session
@@ -291,6 +317,8 @@ async def _finalize(query, context, session):
         'answers': [a or '' for a in session['answers']],
         'submitted_at': now_str(),
     }
+    course = get_course(session.get('course_id'))
+    completion_message = ((course or {}).get('completion_message') or '').strip()
     SESSIONS.pop(user.id, None)
     _save_sessions()
     remember(record)
@@ -318,6 +346,11 @@ async def _finalize(query, context, session):
             )
         except Exception as exc:
             logger.warning('ارسال ثبت‌نام به ادمین‌ها ناموفق بود: %s', exc)
+    if completion_message:
+        try:
+            await context.bot.send_message(user.id, esc(completion_message))
+        except Exception as exc:
+            logger.warning('ارسال پیام پس از ثبت‌نام به کاربر ناموفق بود: %s', exc)
 
 
 async def reg_callback(update: Update, context):
@@ -329,11 +362,46 @@ async def reg_callback(update: Update, context):
         await _start_session(query, context)
         return
 
+    if is_banned(user_id):
+        await query.answer('⛔️ دسترسی شما به ربات مسدود شده است.', show_alert=True)
+        return
+
+    if data == 'reg:list':
+        rows = _course_picker_rows()
+        if rows:
+            await query.edit_message_text('🎓 دورهٔ موردنظر را انتخاب کنید:', reply_markup=rows)
+        else:
+            await query.edit_message_text('⚠️ فعلاً دوره‌ای برای ثبت‌نام باز نیست.')
+        await query.answer()
+        return
+
     if data.startswith('reg:course:'):
         course_id = data.split(':', 2)[2]
-        if is_banned(user_id):
-            await query.answer('⛔️ دسترسی شما به ربات مسدود شده است.', show_alert=True)
+        course = get_course(course_id)
+        if not course or not course.get('enabled', True):
+            await query.answer('⚠️ این دوره دیگر فعال نیست.', show_alert=True)
             return
+        text, rows = _course_choice_screen(course)
+        await query.edit_message_text(text, reply_markup=rows)
+        await query.answer()
+        return
+
+    if data.startswith('reg:info:'):
+        course_id = data.split(':', 2)[2]
+        course = get_course(course_id)
+        if not course or not course.get('enabled', True):
+            await query.answer('⚠️ این دوره دیگر فعال نیست.', show_alert=True)
+            return
+        text, rows = _course_info_screen(course)
+        await query.edit_message_text(text, reply_markup=rows)
+        await query.answer()
+        return
+
+    if data.startswith('reg:register:'):
+        if not settings.data.get('register_button_enabled', True):
+            await query.answer('⚠️ ثبت‌نام غیرفعال است.', show_alert=True)
+            return
+        course_id = data.split(':', 2)[2]
         course = get_course(course_id)
         if not course or not course.get('enabled', True):
             await query.answer('⚠️ این دوره دیگر فعال نیست.', show_alert=True)
@@ -353,10 +421,6 @@ async def reg_callback(update: Update, context):
             await query.answer(f'📖 فرم «{course.get("title", "دوره")}" ارسال شد.', show_alert=True)
         else:
             await query.answer('⚠️ ابتدا ربات را استارت کنید و دوباره تلاش کنید.', show_alert=True)
-        return
-
-    if is_banned(user_id):
-        await query.answer('⛔️ دسترسی شما به ربات مسدود شده است.', show_alert=True)
         return
 
     session = SESSIONS.get(user_id)

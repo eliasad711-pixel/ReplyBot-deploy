@@ -1,7 +1,7 @@
 from telegram.ext import Application, CommandHandler, MessageHandler, filters
 
 from handlers.config import is_admin
-from handlers.utils import KEY_HELP, KEY_MSG, KEY_REG, user_keyboard
+from handlers.utils import KEY_ADMIN_PANEL, KEY_HELP, KEY_MSG, KEY_REG, user_keyboard
 from modules import admin_panel, registration, send_message
 
 WELCOME_TEXT = (
@@ -22,9 +22,13 @@ WELCOME_TEXT = (
 
 
 async def start_cmd(update, context):
-    if is_admin(update.effective_user.id):
+    admin = is_admin(update.effective_user.id)
+    if admin:
         await admin_panel.send_menu(update, context)
-        await update.effective_message.reply_text('دکمه‌های کاربری هم در دسترس‌اند:', reply_markup=user_keyboard())
+        await update.effective_message.reply_text(
+            'دکمه‌های کاربری و پنل مدیریت در دسترس‌اند:',
+            reply_markup=user_keyboard(show_admin=True),
+        )
     else:
         await update.effective_message.reply_text(WELCOME_TEXT, reply_markup=user_keyboard())
 
@@ -32,6 +36,10 @@ async def start_cmd(update, context):
 async def panel_cmd(update, context):
     if is_admin(update.effective_user.id):
         await admin_panel.send_menu(update, context)
+        await update.effective_message.reply_text(
+            'دکمه‌های کاربری و پنل مدیریت در دسترس‌اند:',
+            reply_markup=user_keyboard(show_admin=True),
+        )
 
 
 async def cancel_cmd(update, context):
@@ -51,11 +59,23 @@ async def fallback_text(update, context):
     if text == KEY_MSG:
         await send_message.start_message_private(update, context)
         return
+    if text == KEY_ADMIN_PANEL:
+        if is_admin(update.effective_user.id):
+            await admin_panel.send_menu(update, context)
+        else:
+            await message.reply_text(WELCOME_TEXT, reply_markup=user_keyboard())
+        return
     if text == KEY_HELP:
-        await message.reply_text(WELCOME_TEXT, reply_markup=user_keyboard())
+        await message.reply_text(
+            WELCOME_TEXT,
+            reply_markup=user_keyboard(show_admin=is_admin(update.effective_user.id)),
+        )
         return
     if is_admin(update.effective_user.id):
-        await message.reply_text('🛠 برای باز کردن پنل، دستور /panel را بفرستید.')
+        await message.reply_text(
+            '🛠 برای باز کردن پنل، دکمهٔ «پنل مدیریت» یا دستور /panel را بزنید.',
+            reply_markup=user_keyboard(show_admin=True),
+        )
     else:
         await message.reply_text(WELCOME_TEXT, reply_markup=user_keyboard())
 

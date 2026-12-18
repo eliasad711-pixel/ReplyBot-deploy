@@ -10,17 +10,18 @@ from data.storage import q_text, settings
 KEY_REG = '📝 ثبت‌نام'
 KEY_MSG = '💬 پیام ناشناس'
 KEY_HELP = 'ℹ️ راهنما'
-KEYBOARD_TEXTS = (KEY_REG, KEY_MSG, KEY_HELP)
+KEY_ADMIN_PANEL = '🛠 پنل مدیریت'
+KEYBOARD_TEXTS = (KEY_REG, KEY_MSG, KEY_HELP, KEY_ADMIN_PANEL)
 
 
-def user_keyboard():
-    return ReplyKeyboardMarkup(
-        [
-            [KeyboardButton(KEY_REG), KeyboardButton(KEY_MSG)],
-            [KeyboardButton(KEY_HELP)],
-        ],
-        resize_keyboard=True,
-    )
+def user_keyboard(show_admin=False):
+    rows = [
+        [KeyboardButton(KEY_REG), KeyboardButton(KEY_MSG)],
+        [KeyboardButton(KEY_HELP)],
+    ]
+    if show_admin:
+        rows.append([KeyboardButton(KEY_ADMIN_PANEL)])
+    return ReplyKeyboardMarkup(rows, resize_keyboard=True)
 
 
 def esc(text):

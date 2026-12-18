@@ -118,16 +118,22 @@ def _course_view(course):
         return None, None
     state = 'فعال' if course.get('enabled', True) else 'خاموش'
     cid = course.get('id')
+    info_state = 'تنظیم شده' if course.get('info_text') else 'تنظیم نشده'
+    completion_state = 'تنظیم شده' if course.get('completion_message') else 'تنظیم نشده'
     text = (
         f"🎓 {esc(course.get('title', 'دوره'))}\n"
         '——————————\n'
         f'وضعیت: {state}\n'
         f"سؤال‌ها: {len(course.get('questions', []))}\n"
+        f'اطلاعات دوره: {info_state}\n'
+        f'پیام پس از ثبت‌نام: {completion_state}\n'
         '——————————\n'
-        'از «سؤال‌های دوره» سؤال‌های همین دوره را مدیریت کنید.'
+        'از این بخش می‌توانید فرم و پیام‌های دوره را مدیریت کنید.'
     )
     rows = InlineKeyboardMarkup([
         [InlineKeyboardButton('❓ سؤال‌های دوره', callback_data=f'adm:q:{cid}')],
+        [InlineKeyboardButton('📝 تنظیم اطلاعات دوره', callback_data=f'adm:c:info:{cid}')],
+        [InlineKeyboardButton('💌 پیام پس از ثبت‌نام', callback_data=f'adm:c:after:{cid}')],
         [InlineKeyboardButton('✏️ تغییر عنوان', callback_data=f'adm:c:title:{cid}')],
         [InlineKeyboardButton('⬆️ فعال/خاموش', callback_data=f'adm:c:tgl:{cid}')],
         [InlineKeyboardButton('🗑 حذف دوره', callback_data=f'adm:c:del:{cid}')],
@@ -342,6 +348,26 @@ async def admin_callback(update: Update, context):
     if data.startswith('adm:c:title:'):
         PENDING[chat_id] = {'action': 'c_title', 'course_id': parts[3], 'ts': time.time()}
         await context.bot.send_message(chat_id, '✏️ عنوان جدید دوره را ارسال کنید.', reply_markup=CANCEL_ROWS)
+        await query.answer()
+        return
+
+    if data.startswith('adm:c:info:') or data.startswith('adm:c:after:'):
+        course = get_course(parts[3])
+        if not course:
+            await query.answer('این دوره دیگر وجود ندارد.', show_alert=True)
+            return
+        is_info = data.startswith('adm:c:info:')
+        action = 'c_info' if is_info else 'c_after'
+        field = 'info_text' if is_info else 'completion_message'
+        label = 'اطلاعات دوره' if is_info else 'پیام پس از ثبت‌نام'
+        current = 'تنظیم شده' if course.get(field) else 'تنظیم نشده'
+        PENDING[chat_id] = {'action': action, 'course_id': parts[3], 'ts': time.time()}
+        await context.bot.send_message(
+            chat_id,
+            f'📝 متن {label} را بفرستید.\nوضعیت فعلی: {current}\n\n'
+            'برای پاک کردن متن فعلی، «حذف» را بفرستید.',
+            reply_markup=CANCEL_ROWS,
+        )
         await query.answer()
         return
 
@@ -761,6 +787,21 @@ async def admin_text_handler(update, context):
             await context.bot.send_message(admin_id, text_view, reply_markup=rows_view)
         else:
             await context.bot.send_message(admin_id, '⚠️ این دوره دیگر وجود ندارد.')
+        return
+
+    if action in ('c_info', 'c_after'):
+        course = get_course(pending.get('course_id'))
+        PENDING.pop(admin_id, None)
+        if not course:
+            await context.bot.send_message(admin_id, '⚠️ این دوره دیگر وجود ندارد.')
+            return
+        field = 'info_text' if action == 'c_info' else 'completion_message'
+        label = 'اطلاعات دوره' if action == 'c_info' else 'پیام پس از ثبت‌نام'
+        course[field] = '' if text == 'حذف' else text
+        settings.save()
+        await context.bot.send_message(admin_id, f'✅ {label} به‌روز شد.')
+        text_view, rows_view = _course_view(course)
+        await context.bot.send_message(admin_id, text_view, reply_markup=rows_view)
         return
 
     if action == 'q_add':
